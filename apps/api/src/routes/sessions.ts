@@ -23,11 +23,12 @@ import { mintTicket, verifyTicket } from '../interview/ticket';
 import { toBlueprintDto } from './blueprints';
 import { EXPENSIVE, IdParams } from './resumes';
 
-const include = {
+export const sessionInclude = {
   blueprint: true,
   turns: { orderBy: { timestampMs: 'asc' } },
 } satisfies Prisma.InterviewSessionInclude;
-type SessionWithTurns = Prisma.InterviewSessionGetPayload<{ include: typeof include }>;
+const include = sessionInclude;
+type SessionWithTurns = Prisma.InterviewSessionGetPayload<{ include: typeof sessionInclude }>;
 
 /** The closing line is spoken just after the session completes. */
 const SPEAK_AFTER_END_MS = 60_000;

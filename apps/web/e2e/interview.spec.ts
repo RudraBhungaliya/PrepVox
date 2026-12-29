@@ -72,6 +72,10 @@ test('typed interview, from resume to report, drill and progress', async ({ page
   await typeAnswer(page, 'Give me a moment to think.');
   await expect(page.getByText('Take your time.').first()).toBeVisible();
   await typeAnswer(page, 'It was faster.');
+  for (let i = 0; i < 2; i++) {
+    await typeAnswer(page, 'Skip this one please.');
+    await typeAnswer(page, 'It was faster.');
+  }
   await endInterview(page);
 
   if (withModel) {
@@ -88,6 +92,16 @@ test('typed interview, from resume to report, drill and progress', async ({ page
   await page.goto('/history');
   for (const name of ['Strong points', 'Weak points', 'Average scores', 'How your resume holds up', 'Interviews']) {
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  }
+  const practise = page.getByRole('button', { name: /^Practise your weakest \d/ });
+  if (withModel) {
+    // The stand-in model gives every answer a strong score.
+    await expect(practise).toHaveCount(0);
+  } else {
+    await practise.click();
+    await page.getByRole('button', { name: 'Join the interview' }).click();
+    await expect(page.getByText('the questions that gave you trouble').first()).toBeVisible();
+    await page.goto('/history');
   }
   await page.getByRole('button', { name: /^Practise:/ }).first().click();
   await page.getByRole('button', { name: 'Join the interview' }).click();

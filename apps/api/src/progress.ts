@@ -1,4 +1,4 @@
-import { QuestionKind, type ClaimProgress, type Progress, type QuestionFeedback, type QuestionNode } from '@prepvox/shared';
+import { PRACTICE_QUESTIONS, QuestionKind, STRONG_FROM, type ClaimProgress, type Progress, type QuestionFeedback, type QuestionNode } from '@prepvox/shared';
 
 export type ScoredSession = { sessionId: string; nodes: QuestionNode[]; feedback: QuestionFeedback[] };
 
@@ -25,6 +25,19 @@ export function trackClaims(sessions: ScoredSession[]): ClaimProgress[] {
     }
   }
   return [...claims.values()].sort((a, b) => a.scores.at(-1)! - b.scores.at(-1)!);
+}
+
+/** The weakest questions that are not yet strong, weakest first, and the session the weakest came from. */
+export function pickPractice(sessions: ScoredSession[]): { nodes: QuestionNode[]; sessionId: string | null } {
+  const weak = trackClaims(sessions)
+    .filter((c) => c.scores.at(-1)! < STRONG_FROM)
+    .slice(0, PRACTICE_QUESTIONS);
+  const nodes = weak.map((c, i) => {
+    const node = sessions.find((s) => s.sessionId === c.sessionId)!.nodes.find((n) => n.id === c.questionNodeId)!;
+    // Ids from separate interviews can clash.
+    return { ...node, id: `p${i + 1}` };
+  });
+  return { nodes, sessionId: weak[0]?.sessionId ?? null };
 }
 
 const mean = (values: number[]) => Math.round(values.reduce((a, b) => a + b, 0) / values.length);

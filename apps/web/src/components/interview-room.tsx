@@ -59,7 +59,7 @@ function Room({ client, session, onEnded }: { client: InterviewClient; session: 
   return (
     <>
       <header className="border-room-line flex items-center justify-between border-b px-5 py-4 text-sm">
-        <span>{session.blueprint.isDrill ? 'Retry drill' : session.blueprint.targetRole}</span>
+        <span>{session.blueprint.isDrill ? 'Practice' : session.blueprint.targetRole}</span>
         <Timer endsAt={s.endsAt} />
       </header>
       <div className="flex flex-1 flex-col lg:flex-row">

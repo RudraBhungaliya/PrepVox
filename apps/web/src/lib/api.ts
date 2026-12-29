@@ -77,6 +77,7 @@ export const api = {
   session: (id: string) => request(`/sessions/${id}`, SessionDto),
   sessions: () => request('/sessions', z.array(SessionSummary)),
   progress: () => request('/progress', Progress),
+  practice: () => request('/progress/practice', SessionDto, json('POST')),
   ticket: (id: string) => request(`/sessions/${id}/ticket`, z.object({ ticket: z.string() }), json('POST')),
   endSession: (id: string) => request(`/sessions/${id}/end`, SessionDto, json('POST')),
   report: (id: string) => request(`/sessions/${id}/report`, ReportState),

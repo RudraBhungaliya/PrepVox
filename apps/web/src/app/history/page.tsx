@@ -1,6 +1,6 @@
 'use client';
 
-import { KIND_LABELS, ROUND_LABELS, STRONG_FROM, WEAK_BELOW, type ClaimProgress, type Progress, type SessionSummary } from '@prepvox/shared';
+import { KIND_LABELS, PRACTICE_DURATION_MIN, PRACTICE_QUESTIONS, ROUND_LABELS, STRONG_FROM, WEAK_BELOW, type ClaimProgress, type Progress, type SessionSummary } from '@prepvox/shared';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -59,10 +59,30 @@ const latest = (c: ClaimProgress) => c.scores.at(-1)!;
 function StrongAndWeak({ claims }: { claims: ClaimProgress[] }) {
   const strong = claims.filter((c) => latest(c) >= STRONG_FROM).reverse().slice(0, 3);
   const weak = claims.filter((c) => latest(c) < WEAK_BELOW).slice(0, 3);
+  const toPractise = Math.min(PRACTICE_QUESTIONS, claims.filter((c) => latest(c) < STRONG_FROM).length);
   return (
-    <div className="grid gap-10 sm:grid-cols-2">
-      <PointList title="Strong points" items={strong} note={(c) => c.praise} empty={`Nothing has scored ${STRONG_FROM} or more yet. Retry a question below to get there.`} />
-      <PointList title="Weak points" items={weak} note={(c) => c.advice} empty={`Nothing is below ${WEAK_BELOW}. Try a harder level or a longer round.`} />
+    <div className="space-y-8">
+      <div className="grid gap-10 sm:grid-cols-2">
+        <PointList title="Strong points" items={strong} note={(c) => c.praise} empty={`Nothing has scored ${STRONG_FROM} or more yet. Retry a question below to get there.`} />
+        <PointList title="Weak points" items={weak} note={(c) => c.advice} empty={`Nothing is below ${WEAK_BELOW}. Try a harder level or a longer round.`} />
+      </div>
+      {toPractise > 1 && <PractiseWeakest count={toPractise} />}
+    </div>
+  );
+}
+
+function PractiseWeakest({ count }: { count: number }) {
+  const router = useRouter();
+  const { busy, error, run } = useAction();
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <Button disabled={busy} onClick={() => run(async () => router.push(`/interview/${(await api.practice()).id}`))}>
+          Practise your weakest {count}
+        </Button>
+        <p className="text-muted">One {PRACTICE_DURATION_MIN}-minute round on the questions you scored lowest on.</p>
+      </div>
+      {error && <ErrorNote>{error}</ErrorNote>}
     </div>
   );
 }
@@ -153,7 +173,7 @@ function Row({ session }: { session: SessionSummary }) {
         <span>
           <span className="block font-medium">{session.targetRole}</span>
           <span className="text-muted text-sm">
-            {session.isDrill ? 'Retry drill' : ROUND_LABELS[session.roundType]}, {new Date(session.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}
+            {session.isDrill ? 'Practice' : ROUND_LABELS[session.roundType]}, {new Date(session.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}
           </span>
         </span>
         <span className="tabular-nums">{status}</span>
