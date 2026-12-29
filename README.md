@@ -27,8 +27,8 @@ No API keys are needed to try it. Each service has a built-in fallback:
 
 | Service | With a key | Without |
 | --- | --- | --- |
-| Language model (`LLM_API_KEY`) | Any OpenAI-compatible endpoint, Gemini by default | Rules parse the resume, write questions, choose follow-ups and score answers |
-| Speech (`DEEPGRAM_API_KEY`) | Deepgram Nova-3 and Aura-2 | The browser's speech recognition and voices |
+| Language model (`LLM_API_KEY`) | Any OpenAI-compatible endpoint, Gemini by default. `LLM_MODEL` and `LLM_LIVE_MODEL` cover for each other when one is busy | Rules parse the resume, write questions, choose follow-ups and score answers |
+| Speech (`DEEPGRAM_API_KEY`) | Deepgram Nova-3 and Aura-2, relayed by the API so the key never reaches the browser | The browser's speech recognition and voices |
 | Live session cache (`REDIS_URL`) | Redis | In memory |
 
 The rule-based fallback is useful for development and a rough practice run. For real feedback, add an LLM key. Browser speech recognition works in Chrome, Edge and Safari; in Chrome, audio is processed by Google. Other browsers can type answers or use Deepgram.

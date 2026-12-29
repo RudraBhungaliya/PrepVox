@@ -40,7 +40,7 @@ export function resumeExtractionPrompt(rawText: string): Prompt {
 }
 
 const KIND_GUIDANCE = [
-  '- project_deep_dive: open up one named project from the inside: its architecture, the hardest part, a decision they would change. Give three whenStrong follow-ups that each go a level deeper.',
+  '- project_deep_dive: open up one named project from the inside. Ask about one of these: its architecture, the hardest part, or a decision they would change. Give three whenStrong follow-ups that each go a level deeper.',
   '- fundamentals: one textbook concept behind a technology on the resume, such as how an index works or what a closure is. It must have a clearly right or wrong answer, and must not ask about their project. topic is the technology and "fundamentals", such as "Redis fundamentals". rubricCriteria state the facts a correct answer contains.',
   '- technical: why a technology was chosen, how it works there and how it fails.',
   '- experience: ownership, decisions, and how a claimed result was measured.',
@@ -83,7 +83,7 @@ export function blueprintPrompt(profile: ResumeProfile, config: BlueprintConfig,
       'Rules:',
       '- sourceClaim must be one numbered claim copied character for character, without its number or [context]. For fundamentals only, it may instead be one whole line of the skills data.',
       '- Use a different claim for each question while claims remain, and a different technology for each fundamentals question.',
-      '- primaryQuestion names the actual project, technology or number (for fundamentals, the technology). One question, under 45 words, easy to say aloud.',
+      '- primaryQuestion names the actual project, technology or number (for fundamentals, the technology). It asks exactly one thing, in under 35 words, as a person would say it aloud. Never join several questions with commas or "and"; put the rest in the follow-ups.',
       '- whenVague: follow-ups that pin down a missing specific. whenStrong: follow-ups that raise the difficulty.',
       '- rubricCriteria: observable things a good answer contains, specific to this question.',
       '- ids are q1, q2, and so on.',
