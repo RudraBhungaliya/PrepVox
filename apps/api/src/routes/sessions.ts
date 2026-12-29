@@ -129,11 +129,12 @@ export async function sessionRoutes(app: FastifyInstance, deps: Deps) {
   /** Starts a short interview on a single question from an earlier one. */
   app.post('/sessions/:id/drills', { config: EXPENSIVE }, async (request, reply) => {
     const { questionNodeId } = z.object({ questionNodeId: z.string().max(40) }).parse(request.body);
-    const { id: parentSessionId, blueprint } = await owned(request);
+    const { id: parentSessionId, blueprint, mode } = await owned(request);
     const node = QuestionGraph.parse(blueprint.questionGraphJson).nodes.find((n) => n.id === questionNodeId);
     if (!node) throw notFound('Question');
     const row = await db.interviewSession.create({
       data: {
+        mode,
         parentSession: { connect: { id: parentSessionId } },
         blueprint: {
           create: {
