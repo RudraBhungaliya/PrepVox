@@ -12,6 +12,7 @@ import { AppError } from './errors';
 import type { LiveStore } from './interview/store';
 import type { Llm } from './llm';
 import { blueprintRoutes } from './routes/blueprints';
+import { progressRoutes } from './routes/progress';
 import { resumeRoutes } from './routes/resumes';
 import { sessionRoutes } from './routes/sessions';
 import type { VoiceProvider } from './voice';
@@ -71,5 +72,6 @@ export async function buildApp(deps: Deps, options: FastifyServerOptions = {}): 
   await resumeRoutes(app, deps);
   await blueprintRoutes(app, deps);
   await sessionRoutes(app, deps);
+  await progressRoutes(app, deps);
   return app;
 }

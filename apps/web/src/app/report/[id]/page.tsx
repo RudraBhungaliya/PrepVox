@@ -95,6 +95,7 @@ function Results({ session, report }: { session: SessionDto; report: EvaluationR
             {report.overallScore}
             <span className="text-muted text-2xl font-normal tracking-normal"> out of 100</span>
           </p>
+          {session.parentSessionId && <Improvement parentId={session.parentSessionId} feedback={report.perQuestionFeedback[0]} />}
           <div className="mt-8 flex flex-wrap items-center gap-6">
             <Button variant="secondary" onClick={download}>
               Download as Markdown
@@ -158,6 +159,20 @@ function Results({ session, report }: { session: SessionDto; report: EvaluationR
         </div>
       </section>
     </>
+  );
+}
+
+/** Compares a drill with the attempt it came from. */
+function Improvement({ parentId, feedback }: { parentId: string; feedback: QuestionFeedback | undefined }) {
+  const { data } = useLoad(parentId, () => api.report(parentId));
+  if (!feedback || data?.state !== 'ready') return null;
+  const before = data.report.perQuestionFeedback.find((f) => f.questionNodeId === feedback.questionNodeId)?.score;
+  if (before === undefined) return null;
+  const change = feedback.score - before;
+  return (
+    <p className="mt-4 font-medium">
+      {change > 0 ? `Your answer went up ${change} points` : change < 0 ? `Your answer went down ${-change} points` : 'Your answer scored the same'}, from {before} to {feedback.score}.
+    </p>
   );
 }
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ReportState, ServerMessage, SessionDto } from '@prepvox/shared';
+import type { Progress, ReportState, ServerMessage, SessionDto } from '@prepvox/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Deps } from '../src/app';
 import type { Llm } from '../src/llm';
@@ -49,7 +49,7 @@ const isTurn = (m: ServerMessage) => m.type === 'turn';
 
 describe('live interview', () => {
   it('opens with the candidate’s name, follows up, then completes', async () => {
-    const { session, get, connect, post, report } = await setup();
+    const { session, get, connect, post, report, cookies } = await setup();
     const live = await connect();
     expect(await live.until(isTurn)).toMatchObject({ turn: { content: expect.stringMatching(/^Hi Asha.*Backend Engineer/) } });
     expect((await get()).status).toBe('LIVE');
@@ -69,6 +69,11 @@ describe('live interview', () => {
     const drill = await post(`/sessions/${session.id}/drills`, { questionNodeId: result.report.retryDrills[0]!.questionNodeId });
     expect(drill.json()).toMatchObject({ parentSessionId: session.id, status: 'CREATED', blueprint: { isDrill: true, durationMin: 5 } });
     expect(drill.json().blueprint.graph.nodes).toHaveLength(1);
+
+    const progress: Progress = (await ctx.app.inject({ url: '/progress', cookies })).json();
+    expect(progress.interviews).toMatchObject([{ sessionId: session.id, overallScore: result.report.overallScore }]);
+    expect(progress.claims).toMatchObject([{ questionNodeId: 'q1', scores: [result.report.perQuestionFeedback[0]!.score] }]);
+    expect((await ctx.app.inject({ url: '/progress' })).json()).toEqual({ interviews: [], claims: [] });
   });
 
   it('reports nothing to score when the candidate never answered', async () => {

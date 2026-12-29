@@ -77,3 +77,23 @@ export const ReportState = z.discriminatedUnion('state', [
   z.object({ state: z.literal('no_answers') }),
 ]);
 export type ReportState = z.infer<typeof ReportState>;
+
+/** How one resume line has held up across every time it was asked about. */
+export const ClaimProgress = z.object({
+  claim: z.string(),
+  topic: z.string(),
+  /** Scores in the order they were earned. */
+  scores: z.array(z.number()).min(1),
+  /** The latest session that asked about it, so it can be retried from there. */
+  sessionId: z.string(),
+  questionNodeId: z.string(),
+});
+export type ClaimProgress = z.infer<typeof ClaimProgress>;
+
+export const Progress = z.object({
+  /** Full interviews only, oldest first. Drills are left out so the trend compares like with like. */
+  interviews: z.array(z.object({ sessionId: z.string(), targetRole: z.string(), overallScore: z.number(), createdAt: z.string() })),
+  /** Weakest latest score first. */
+  claims: z.array(ClaimProgress),
+});
+export type Progress = z.infer<typeof Progress>;
