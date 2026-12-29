@@ -53,7 +53,9 @@ const DIFFICULTY_GUIDANCE: Record<Difficulty, string> = {
   SENIOR: 'Probe architecture at scale, alternatives rejected, cross-team influence and long-term consequences.',
 };
 
-export function blueprintPrompt(profile: ResumeProfile, config: BlueprintConfig): Prompt {
+export type Redraft = { count: number; covered: string[]; problems: string[] };
+
+export function blueprintPrompt(profile: ResumeProfile, config: BlueprintConfig, redraft?: Redraft): Prompt {
   const claims = listClaims(profile)
     .map((c, i) => `${i + 1}. [${c.context}] ${c.text}`)
     .join('\n');
@@ -61,7 +63,7 @@ export function blueprintPrompt(profile: ResumeProfile, config: BlueprintConfig)
     system: [
       'You design interview question plans grounded in one candidate’s resume.',
       DATA_RULE,
-      `Write exactly ${QUESTION_COUNT[config.durationMin]} questions for a ${config.durationMin}-minute "${ROUND_LABELS[config.roundType]}" round for a ${DIFFICULTY_LABELS[config.difficulty]} ${config.targetRole}.`,
+      `Write exactly ${redraft?.count ?? QUESTION_COUNT[config.durationMin]} questions for a ${config.durationMin}-minute "${ROUND_LABELS[config.roundType]}" round for a ${DIFFICULTY_LABELS[config.difficulty]} ${config.targetRole}.`,
       ROUND_GUIDANCE[config.roundType],
       DIFFICULTY_GUIDANCE[config.difficulty],
       'Rules:',
@@ -76,7 +78,30 @@ export function blueprintPrompt(profile: ResumeProfile, config: BlueprintConfig)
       data('claims', claims),
       data('skills', profile.skills.map((g) => `${g.category}: ${g.items.map((i) => i.name).join(', ')}`).join('\n')),
       data('focus_areas', profile.focusAreas.join(', ')),
+      ...(redraft
+        ? [
+            data('already_covered', redraft.covered.join('\n')),
+            `These are replacements. Do not repeat anything already covered. Earlier drafts were rejected because:\n${data('problems', redraft.problems.join('\n'))}`,
+          ]
+        : []),
     ].join('\n\n'),
+  };
+}
+
+export function critiquePrompt(config: BlueprintConfig, nodes: QuestionNode[]): Prompt {
+  return {
+    system: [
+      `You are the second reader of an interview plan for a ${DIFFICULTY_LABELS[config.difficulty]} ${config.targetRole}.`,
+      DATA_RULE,
+      'Return one verdict per question, by id. Set keep to false only for a real defect:',
+      '- it could be asked of anyone, without reading this resume line;',
+      '- it assumes facts the resume line does not state;',
+      '- it asks several things at once, or cannot be understood by ear;',
+      '- it is far too easy or too hard for the level;',
+      '- it nearly repeats another question (reject the weaker one).',
+      'In problem, name the defect in one sentence. Leave it empty when keeping the question.',
+    ].join('\n'),
+    user: data('questions', nodes.map((n) => `${n.id} [${n.kind}] line: ${n.sourceClaim}\nquestion: ${n.primaryQuestion}`).join('\n\n')),
   };
 }
 
@@ -111,41 +136,42 @@ export function interviewerPrompt(ctx: InterviewerContext): Prompt {
   };
 }
 
-export function evaluationPrompt(
-  profile: ResumeProfile,
-  meta: { targetRole: string; difficulty: Difficulty },
-  answered: { node: QuestionNode; exchange: Pick<TranscriptTurn, 'role' | 'content'>[] }[],
-): Prompt {
+type ReviewMeta = { targetRole: string; difficulty: Difficulty };
+
+export function answerReviewPrompt(meta: ReviewMeta, node: QuestionNode, exchange: Pick<TranscriptTurn, 'role' | 'content'>[]): Prompt {
   return {
     system: [
-      `You are a fair, demanding interview coach reviewing a mock interview for a ${DIFFICULTY_LABELS[meta.difficulty]} ${meta.targetRole} role.`,
+      `You are a fair, demanding interview coach reviewing one answer from a mock interview for a ${DIFFICULTY_LABELS[meta.difficulty]} ${meta.targetRole} role.`,
       DATA_RULE,
       'Scores run from 0 to 100, where 50 is a borderline answer and 80 would clearly pass.',
-      '- technicalDepthScore: correctness, trade-offs, failure modes.',
-      '- clarityScore: structure (situation, task, action, result) and directness.',
-      '- resumeConsistencyScore: whether answers backed up the resume claim in question, including how its numbers were measured.',
+      '- technicalDepth: correctness, trade-offs, failure modes.',
+      '- clarity: structure (situation, task, action, result) and directness.',
+      '- resumeConsistency: whether the answer backed up the resume line, including how its numbers were measured.',
       'Rules:',
-      '- Base every remark on what was actually said. Quote short phrases where useful. Never invent an answer.',
-      '- Return feedback for every question given, using its id.',
+      '- quotes: one to three short phrases copied word for word from the CANDIDATE that your judgement rests on.',
+      '- Base every remark on what was actually said. Never invent an answer.',
       '- strongerAnswer: 3 to 5 steps built on the candidate’s own project. Where a fact is unknown, tell them what to fill in rather than making it up.',
       '- Speech recognition may garble technical terms; do not penalise obvious transcription errors.',
       '- Address the candidate as "you".',
     ].join('\n'),
     user: [
-      data('projects', JSON.stringify({ experiences: profile.experiences, projects: profile.projects })),
-      ...answered.map(({ node, exchange }) =>
-        data(
-          `question_${node.id}`,
-          [
-            `id: ${node.id}`,
-            `resume claim: ${node.sourceClaim}`,
-            `question: ${node.primaryQuestion}`,
-            `rubric: ${node.rubricCriteria.join('; ')}`,
-            'exchange:',
-            ...exchange.map((t) => `${t.role}: ${t.content}`),
-          ].join('\n'),
-        ),
-      ),
+      data('resume_line', node.sourceClaim),
+      data('question', node.primaryQuestion),
+      data('rubric', node.rubricCriteria.join('\n')),
+      data('exchange', exchange.map((t) => `${t.role}: ${t.content}`).join('\n')),
     ].join('\n\n'),
+  };
+}
+
+export function reviewSummaryPrompt(meta: ReviewMeta, reviews: { topic: string; score: number; wentWell: string[]; missing: string[] }[]): Prompt {
+  return {
+    system: [
+      `You summarise reviews of a mock interview for a ${DIFFICULTY_LABELS[meta.difficulty]} ${meta.targetRole} role.`,
+      DATA_RULE,
+      '- strengths and weakAreas: up to four each, one sentence, most important first.',
+      '- Look for patterns across answers, and name the topic when a point comes from one answer.',
+      '- weakAreas must say what to practise. Use only what the reviews say. Address the candidate as "you".',
+    ].join('\n'),
+    user: data('reviews', reviews.map((r) => `${r.topic} (${r.score}/100)\nwent well: ${r.wentWell.join('; ')}\nmissing: ${r.missing.join('; ')}`).join('\n\n')),
   };
 }

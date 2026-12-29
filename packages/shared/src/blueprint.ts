@@ -50,6 +50,14 @@ export type QuestionNode = z.infer<typeof QuestionNode>;
 export const QuestionGraph = z.object({ nodes: z.array(QuestionNode).min(1).max(12) });
 export type QuestionGraph = z.infer<typeof QuestionGraph>;
 
+/** A critic's verdict on drafted questions. */
+export const QuestionCritique = z.object({
+  verdicts: z.array(
+    z.object({ id: z.string(), keep: z.boolean(), problem: z.string().trim().max(300).default('') }),
+  ).max(12),
+});
+export type QuestionCritique = z.infer<typeof QuestionCritique>;
+
 export const BlueprintConfig = z.object({
   targetRole: z.string().trim().min(2, 'Enter a target role').max(120),
   roundType: RoundType,
