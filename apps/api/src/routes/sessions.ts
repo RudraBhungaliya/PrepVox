@@ -1,16 +1,26 @@
 import { Readable } from 'node:stream';
 import type { Prisma } from '@prepvox/db';
-import { ClientMessage, SessionMode, type ServerMessage, type SessionDto, type SessionSummary } from '@prepvox/shared';
+import {
+  ClientMessage,
+  DRILL_DURATION_MIN,
+  QuestionGraph,
+  SessionMode,
+  type ReportState,
+  type ServerMessage,
+  type SessionDto,
+  type SessionSummary,
+} from '@prepvox/shared';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app';
 import { currentUserId, requireUserId } from '../auth';
 import { AppError, notFound } from '../errors';
+import { ReportService, toReportDto } from '../evaluation/evaluate';
 import { completeSession, isOverdue, toTurn } from '../interview/lifecycle';
 import { InterviewRunner } from '../interview/runner';
 import { mintTicket, verifyTicket } from '../interview/ticket';
 import { toBlueprintDto } from './blueprints';
-import { IdParams } from './resumes';
+import { EXPENSIVE, IdParams } from './resumes';
 
 const include = {
   blueprint: true,
@@ -38,7 +48,9 @@ export function toSessionDto(row: SessionWithTurns): SessionDto {
 
 export async function sessionRoutes(app: FastifyInstance, deps: Deps) {
   const { db, config, voice, store, llm } = deps;
-  const onCompleted = deps.onCompleted ?? (() => {});
+  const reports = new ReportService(db, llm, app.log);
+  const onCompleted = (id: string) => reports.ensure(id);
+  app.addHook('onClose', () => reports.drain());
 
   async function owned(request: FastifyRequest): Promise<SessionWithTurns> {
     const { id } = IdParams.parse(request.params);
@@ -101,6 +113,45 @@ export async function sessionRoutes(app: FastifyInstance, deps: Deps) {
       onCompleted(session.id);
     }
     return toSessionDto(await owned(request));
+  });
+
+  app.get('/sessions/:id/report', async (request): Promise<ReportState> => {
+    const session = await owned(request);
+    if (session.status !== 'COMPLETED') throw new AppError(409, 'NOT_FINISHED', 'Finish the interview to see your report.');
+    const report = await db.evaluationReport.findUnique({ where: { sessionId: session.id } });
+    if (report) return { state: 'ready', report: toReportDto(report) };
+    if (!session.turns.some((t) => t.role === 'CANDIDATE')) return { state: 'no_answers' };
+    // Also covers a report lost to a restart.
+    reports.ensure(session.id);
+    return { state: 'pending' };
+  });
+
+  /** Starts a short interview on a single question from an earlier one. */
+  app.post('/sessions/:id/drills', { config: EXPENSIVE }, async (request, reply) => {
+    const { questionNodeId } = z.object({ questionNodeId: z.string().max(40) }).parse(request.body);
+    const { id: parentSessionId, blueprint } = await owned(request);
+    const node = QuestionGraph.parse(blueprint.questionGraphJson).nodes.find((n) => n.id === questionNodeId);
+    if (!node) throw notFound('Question');
+    const row = await db.interviewSession.create({
+      data: {
+        parentSession: { connect: { id: parentSessionId } },
+        blueprint: {
+          create: {
+            resumeId: blueprint.resumeId,
+            targetRole: blueprint.targetRole,
+            roundType: blueprint.roundType,
+            difficulty: blueprint.difficulty,
+            durationMin: DRILL_DURATION_MIN,
+            focusAreas: [node.topic],
+            questionGraphJson: { nodes: [node] },
+            engine: blueprint.engine,
+            isDrill: true,
+          },
+        },
+      },
+      include,
+    });
+    return reply.code(201).send(toSessionDto(row));
   });
 
   /** Voice calls cost money, so they only work around an interview in progress. */

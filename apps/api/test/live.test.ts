@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ServerMessage, SessionDto } from '@prepvox/shared';
+import type { ReportState, ServerMessage, SessionDto } from '@prepvox/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Deps } from '../src/app';
 import type { Llm } from '../src/llm';
@@ -18,6 +18,12 @@ async function setup(overrides: Partial<Deps> = {}) {
   const blueprint = (await post(`/resumes/${resume.id}/blueprints`, config)).json();
   const session: SessionDto = (await post(`/blueprints/${blueprint.id}/sessions`)).json();
   const get = async (): Promise<SessionDto> => (await app.inject({ url: `/sessions/${session.id}`, cookies })).json();
+  const report = async () =>
+    vi.waitFor(async () => {
+      const state: ReportState = (await app.inject({ url: `/sessions/${session.id}/report`, cookies })).json();
+      expect(state.state).not.toBe('pending');
+      return state;
+    });
   const connect = async () => {
     const { ticket } = (await post(`/sessions/${session.id}/ticket`)).json();
     return open(ticket);
@@ -37,14 +43,13 @@ async function setup(overrides: Partial<Deps> = {}) {
       socket.send(JSON.stringify({ type: 'candidate_turn', id, text, audioMeta: { durationMs: 4000, provider: 'browser' } }));
     return { socket, messages, until, say };
   };
-  return { session, post, get, connect, open, cookies };
+  return { session, post, get, report, connect, open, cookies };
 }
 const isTurn = (m: ServerMessage) => m.type === 'turn';
 
 describe('live interview', () => {
   it('opens with the candidate’s name, follows up, then completes', async () => {
-    const onCompleted = vi.fn();
-    const { session, get, connect, post } = await setup({ onCompleted });
+    const { session, get, connect, post, report } = await setup();
     const live = await connect();
     expect(await live.until(isTurn)).toMatchObject({ turn: { content: expect.stringMatching(/^Hi Asha.*Backend Engineer/) } });
     expect((await get()).status).toBe('LIVE');
@@ -56,8 +61,21 @@ describe('live interview', () => {
     expect(done).toMatchObject({ status: 'COMPLETED', durationSec: expect.any(Number) });
     expect(done.transcript.map((t) => t.role)).toEqual(['INTERVIEWER', 'CANDIDATE', 'INTERVIEWER']);
     expect(done.transcript[1]!.audioMeta).toEqual({ durationMs: 4000, provider: 'browser' });
-    expect(onCompleted).toHaveBeenCalledExactlyOnceWith(session.id);
     expect((await post(`/sessions/${session.id}/ticket`)).statusCode).toBe(409);
+
+    const result = await report();
+    if (result.state !== 'ready') throw new Error('expected a report');
+    expect(result.report).toMatchObject({ engine: 'rules', perQuestionFeedback: [{ questionNodeId: 'q1' }] });
+    const drill = await post(`/sessions/${session.id}/drills`, { questionNodeId: result.report.retryDrills[0]!.questionNodeId });
+    expect(drill.json()).toMatchObject({ parentSessionId: session.id, status: 'CREATED', blueprint: { isDrill: true, durationMin: 5 } });
+    expect(drill.json().blueprint.graph.nodes).toHaveLength(1);
+  });
+
+  it('reports nothing to score when the candidate never answered', async () => {
+    const { connect, post, report, session } = await setup();
+    await (await connect()).until(isTurn);
+    expect((await post(`/sessions/${session.id}/end`)).json().status).toBe('COMPLETED');
+    expect(await report()).toEqual({ state: 'no_answers' });
   });
 
   it('resumes after a dropped connection without duplicating a resent answer', async () => {
