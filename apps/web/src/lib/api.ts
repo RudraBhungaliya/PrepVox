@@ -1,0 +1,78 @@
+import {
+  ApiErrorBody,
+  BlueprintDto,
+  Capabilities,
+  ReportState,
+  ResumeDto,
+  SessionDto,
+  SessionSummary,
+  type BlueprintConfig,
+  type ResumeProfile,
+  type SessionMode,
+} from '@prepvox/shared';
+import { z } from 'zod';
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const OFFLINE = 'We could not reach PrepVox. Check that the API is running, then try again.';
+
+export async function rawRequest(path: string, init?: RequestInit): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, init);
+  } catch (error) {
+    if (init?.signal?.aborted) throw error;
+    throw new ApiError(0, 'OFFLINE', OFFLINE);
+  }
+  if (res.ok) return res;
+  const body = ApiErrorBody.safeParse(await res.json().catch(() => null));
+  if (body.success) throw new ApiError(res.status, body.data.error.code, body.data.error.message);
+  throw new ApiError(res.status, 'OFFLINE', OFFLINE);
+}
+
+async function request<T extends z.ZodType>(path: string, schema: T, init?: RequestInit): Promise<z.output<T>> {
+  return schema.parse(await (await rawRequest(path, init)).json());
+}
+
+export const json = (method: string, body: unknown = {}): RequestInit => ({
+  method,
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+export const api = {
+  capabilities: () => request('/capabilities', Capabilities),
+  uploadResume: (file: File) => {
+    const body = new FormData();
+    body.append('file', file);
+    return request('/resumes', ResumeDto, { method: 'POST', body });
+  },
+  pasteResume: (text: string) => request('/resumes', ResumeDto, json('POST', { text })),
+  resume: (id: string) => request(`/resumes/${id}`, ResumeDto),
+  saveProfile: (id: string, profile: ResumeProfile) => request(`/resumes/${id}/profile`, ResumeDto, json('PUT', profile)),
+  createBlueprint: (resumeId: string, config: BlueprintConfig) =>
+    request(`/resumes/${resumeId}/blueprints`, BlueprintDto, json('POST', config)),
+  blueprint: (id: string) => request(`/blueprints/${id}`, BlueprintDto),
+  createSession: (blueprintId: string, mode: SessionMode) =>
+    request(`/blueprints/${blueprintId}/sessions`, SessionDto, json('POST', { mode })),
+  session: (id: string) => request(`/sessions/${id}`, SessionDto),
+  sessions: () => request('/sessions', z.array(SessionSummary)),
+  ticket: (id: string) => request(`/sessions/${id}/ticket`, z.object({ ticket: z.string() }), json('POST')),
+  endSession: (id: string) => request(`/sessions/${id}/end`, SessionDto, json('POST')),
+  sttToken: (id: string) => request(`/sessions/${id}/voice/token`, z.object({ token: z.string() }), json('POST')),
+  report: (id: string) => request(`/sessions/${id}/report`, ReportState),
+  createDrill: (id: string, questionNodeId: string) =>
+    request(`/sessions/${id}/drills`, SessionDto, json('POST', { questionNodeId })),
+};
+
+export function messageOf(error: unknown): string {
+  return error instanceof ApiError ? error.message : 'Something went wrong. Reload the page and try again.';
+}
