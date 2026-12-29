@@ -8,6 +8,7 @@ import {
   type RoundType,
 } from './blueprint';
 import { listClaims, type ResumeProfile } from './resume';
+import type { JobMatch } from './job';
 import type { TranscriptTurn } from './session';
 
 export type Prompt = { system: string; user: string };
@@ -53,9 +54,20 @@ const DIFFICULTY_GUIDANCE: Record<Difficulty, string> = {
   SENIOR: 'Probe architecture at scale, alternatives rejected, cross-team influence and long-term consequences.',
 };
 
+export function jobSkillsPrompt(jobDescription: string): Prompt {
+  return {
+    system: [
+      'You list the technologies and tools a job description asks for.',
+      DATA_RULE,
+      'Use the usual short name for each, such as "Kubernetes". Put required ones first. Leave out soft skills, degrees, benefits and company names.',
+    ].join('\n'),
+    user: data('job_description', jobDescription),
+  };
+}
+
 export type Redraft = { count: number; covered: string[]; problems: string[] };
 
-export function blueprintPrompt(profile: ResumeProfile, config: BlueprintConfig, redraft?: Redraft): Prompt {
+export function blueprintPrompt(profile: ResumeProfile, config: BlueprintConfig, job: JobMatch | null, redraft?: Redraft): Prompt {
   const claims = listClaims(profile)
     .map((c, i) => `${i + 1}. [${c.context}] ${c.text}`)
     .join('\n');
@@ -78,6 +90,7 @@ export function blueprintPrompt(profile: ResumeProfile, config: BlueprintConfig,
       data('claims', claims),
       data('skills', profile.skills.map((g) => `${g.category}: ${g.items.map((i) => i.name).join(', ')}`).join('\n')),
       data('focus_areas', profile.focusAreas.join(', ')),
+      ...(job ? [data('job_wants_and_resume_shows', job.matched.join(', ')), 'Prefer claims that show what the job wants.'] : []),
       ...(redraft
         ? [
             data('already_covered', redraft.covered.join('\n')),

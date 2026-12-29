@@ -52,19 +52,19 @@ describe('planQuestions', () => {
       if (name === 'critique') return { verdicts: nth === 1 ? [{ id: 'd0-2', keep: false, problem: 'Could be asked of anyone' }] : [] };
       return { nodes: nth === 1 ? [good[0], good[1], good[2], { ...good[3], sourceClaim: 'Ran a team of 90 at Google' }] : [good[3], good[4]] };
     });
-    const planned = await planQuestions({ profile, config, claims }, llm, log);
+    const planned = await planQuestions({ profile, config, claims, job: null }, llm, log);
     expect(planned.map((n) => n.sourceClaim)).toEqual([0, 2, 3, 4].map((i) => good[i]!.sourceClaim));
     expect(calls.map((c) => c.name)).toEqual(['question_graph', 'critique', 'question_graph', 'critique']);
     expect(calls[2]!.user).toMatch(/Ran a team of 90[^]*Could be asked of anyone/);
   });
   it('keeps grounded questions when the critic is down, and stops after two drafts', async () => {
     const { llm, calls } = await modelServer(({ name }) => (name === 'critique' ? null : { nodes: [good[0]] }));
-    expect(await planQuestions({ profile, config, claims }, llm, log)).toHaveLength(1);
+    expect(await planQuestions({ profile, config, claims, job: null }, llm, log)).toHaveLength(1);
     expect(calls.filter((c) => c.name === 'question_graph')).toHaveLength(2);
   });
   it('returns nothing when the model is down', async () => {
     const { llm } = await modelServer(() => null);
-    expect(await planQuestions({ profile, config, claims }, llm, log)).toEqual([]);
+    expect(await planQuestions({ profile, config, claims, job: null }, llm, log)).toEqual([]);
   });
 });
 

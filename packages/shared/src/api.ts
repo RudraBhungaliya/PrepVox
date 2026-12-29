@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Difficulty, QuestionGraph, RoundType } from './blueprint';
+import { JobMatch } from './job';
 import { EvaluationReport } from './evaluation';
 import { ResumeProfile } from './resume';
 import { SessionMode, SessionStatus, TranscriptTurn } from './session';
@@ -34,6 +35,7 @@ export const BlueprintDto = z.object({
   graph: QuestionGraph,
   engine: Engine,
   isDrill: z.boolean(),
+  jobMatch: JobMatch.nullable(),
   createdAt: z.string(),
 });
 export type BlueprintDto = z.infer<typeof BlueprintDto>;

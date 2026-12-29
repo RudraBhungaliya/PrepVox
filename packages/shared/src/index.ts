@@ -1,4 +1,5 @@
 export * from './resume';
+export * from './job';
 export * from './blueprint';
 export * from './session';
 export * from './evaluation';

@@ -40,6 +40,13 @@ function Preview({ blueprint }: { blueprint: BlueprintDto }) {
         </div>
       )}
 
+      {blueprint.jobMatch && (
+        <section className="border-line mt-12 grid gap-8 border-t pt-8 sm:grid-cols-2">
+          <Skills title="The job wants, and you show" items={blueprint.jobMatch.matched} empty="None of the tools it names are on your resume." />
+          <Skills title="The job wants, but we can’t find" items={blueprint.jobMatch.missing} empty="Nothing. Your resume covers every tool it names." />
+        </section>
+      )}
+
       <div className="border-line mt-12 flex flex-wrap items-baseline justify-between gap-3 border-t pt-8">
         <h2 className="text-2xl font-semibold">Lines you’ll be asked about</h2>
         <Button variant="quiet" className="py-0!" onClick={() => setRevealed(!revealed)} aria-expanded={revealed}>
@@ -64,5 +71,14 @@ function Preview({ blueprint }: { blueprint: BlueprintDto }) {
         </ButtonLink>
       </div>
     </>
+  );
+}
+
+function Skills({ title, items, empty }: { title: string; items: string[]; empty: string }) {
+  return (
+    <div>
+      <h2 className="font-semibold">{title}</h2>
+      <p className="text-muted mt-1">{items.length ? items.join(', ') : empty}</p>
+    </div>
   );
 }
