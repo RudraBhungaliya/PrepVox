@@ -31,10 +31,11 @@ const MIN_MS_PER_QUESTION = 100_000;
 
 const ACKS = ['Thanks, that helps.', 'Okay, got it.', 'Understood.', 'Alright, that makes sense.'];
 
-export function openingLine(name: string, targetRole: string, durationMin: number, isDrill: boolean, first: QuestionNode): string {
+export function openingLine(name: string, targetRole: string, durationMin: number, isDrill: boolean, nodes: QuestionNode[]): string {
+  const first = nodes[0]!;
   const hello = name ? `Hi ${name.split(/\s+/)[0]}` : 'Hi there';
   return isDrill
-    ? `${hello}, let's take another run at one question. ${first.primaryQuestion}`
+    ? `${hello}, let's take another run at ${nodes.length > 1 ? 'the questions that gave you trouble' : 'one question'}. ${first.primaryQuestion}`
     : `${hello}, thanks for joining. We have about ${durationMin} minutes for this ${targetRole} interview, and I'd like to talk through your own work. ${first.primaryQuestion}`;
 }
 

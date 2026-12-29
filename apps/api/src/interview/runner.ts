@@ -64,7 +64,7 @@ export class InterviewRunner {
       if (!this.turns.length) {
         const { targetRole, durationMin, isDrill } = this.session.blueprint;
         const first = this.nodes[0]!;
-        await this.say(openingLine(this.name, targetRole, durationMin, isDrill, first), first.id);
+        await this.say(openingLine(this.name, targetRole, durationMin, isDrill, this.nodes), first.id);
       } else if (this.turns.at(-1)!.role === 'CANDIDATE') {
         // The connection dropped before the interviewer could answer.
         await this.reply();

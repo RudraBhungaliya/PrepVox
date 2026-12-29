@@ -76,6 +76,12 @@ describe('live interview', () => {
     const progress: Progress = (await ctx.app.inject({ url: '/progress', cookies })).json();
     expect(progress.interviews).toMatchObject([{ sessionId: session.id, overallScore: result.report.overallScore }]);
     expect(progress.claims).toMatchObject([{ questionNodeId: 'q1', scores: [result.report.perQuestionFeedback[0]!.score] }]);
+    const practice = await post('/progress/practice');
+    expect(practice.statusCode).toBe(201);
+    expect(practice.json()).toMatchObject({ status: 'CREATED', blueprint: { isDrill: true, durationMin: 10, graph: { nodes: [{ id: 'p1', sourceClaim: progress.claims[0]!.claim }] } } });
+    const stranger = await signedInResume(ctx.app);
+    const refused = await ctx.app.inject({ method: 'POST', url: '/progress/practice', cookies: stranger.cookies, payload: {} });
+    expect([refused.statusCode, refused.json().error.code]).toEqual([409, 'NOTHING_WEAK']);
     expect(progress.areas).toHaveLength(1);
     expect(progress.skills).toMatchObject({ pacingScore: result.report.pacingScore });
     expect((await ctx.app.inject({ url: '/progress' })).json()).toEqual({ interviews: [], areas: [], skills: null, claims: [] });

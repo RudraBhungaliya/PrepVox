@@ -1,6 +1,6 @@
 import type { QuestionFeedback, QuestionKind, QuestionNode } from '@prepvox/shared';
 import { expect, it } from 'vitest';
-import { averageByKind, averageSkills, trackClaims } from '../src/progress';
+import { averageByKind, averageSkills, pickPractice, trackClaims } from '../src/progress';
 
 const node = (id: string, sourceClaim: string, kind: QuestionKind = 'technical', topic = 'T') => ({ id, sourceClaim, topic, kind }) as QuestionNode;
 const scored = (questionNodeId: string, score: number, missing: string[] = []) => ({ questionNodeId, score, wentWell: ['Clear'], missing }) as unknown as QuestionFeedback;
@@ -22,6 +22,17 @@ it('keeps the fundamentals of different technologies apart', () => {
   const claims = trackClaims([{ sessionId: 's1', nodes, feedback: [scored('q1', 80), scored('q2', 41)] }]);
   expect(claims.map((c) => c.topic)).toEqual(['Python fundamentals', 'Go fundamentals']);
   expect(averageByKind(claims)).toEqual([{ kind: 'fundamentals', average: 61, topics: 2 }]);
+});
+
+it('builds practice from the weakest questions, leaving out strong ones', () => {
+  const sessions = [
+    { sessionId: 's1', nodes: ['A', 'B', 'C'].map((c, i) => node(`q${i + 1}`, c)), feedback: [scored('q1', 40), scored('q2', 90), scored('q3', 55)] },
+    { sessionId: 's2', nodes: ['A', 'D', 'E', 'F'].map((c, i) => node(`q${i + 1}`, c)), feedback: [scored('q1', 65), scored('q2', 20), scored('q3', 30), scored('q4', 69)] },
+  ];
+  const { nodes, sessionId } = pickPractice(sessions);
+  expect(nodes.map((n) => [n.id, n.sourceClaim])).toEqual([['p1', 'D'], ['p2', 'E'], ['p3', 'C'], ['p4', 'A']]);
+  expect(sessionId).toBe('s2');
+  expect(pickPractice([{ ...sessions[0]!, feedback: [scored('q2', 90)] }])).toEqual({ nodes: [], sessionId: null });
 });
 
 it('averages report scores, and has none before the first interview', () => {

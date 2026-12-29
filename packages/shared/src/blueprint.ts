@@ -28,6 +28,9 @@ export const DURATIONS = [10, 20, 30] as const;
 export const DurationMin = z.union([z.literal(10), z.literal(20), z.literal(30)]);
 export type DurationMin = z.infer<typeof DurationMin>;
 export const DRILL_DURATION_MIN = 5;
+/** A practice round takes up to this many of the weakest questions. */
+export const PRACTICE_QUESTIONS = 4;
+export const PRACTICE_DURATION_MIN = 10;
 export const QUESTION_COUNT: Record<DurationMin, number> = { 10: 4, 20: 7, 30: 10 };
 
 export const QuestionKind = z.enum([
