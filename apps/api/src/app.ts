@@ -11,6 +11,7 @@ import type { Config } from './config';
 import { AppError } from './errors';
 import type { LiveStore } from './interview/store';
 import type { Llm } from './llm';
+import { accountRoutes } from './routes/account';
 import { blueprintRoutes } from './routes/blueprints';
 import { progressRoutes } from './routes/progress';
 import { resumeRoutes } from './routes/resumes';
@@ -69,6 +70,7 @@ export async function buildApp(deps: Deps, options: FastifyServerOptions = {}): 
     stt: deps.voice ? 'deepgram' : 'browser',
     tts: deps.voice ? 'deepgram' : 'browser',
   }));
+  await accountRoutes(app, deps);
   await resumeRoutes(app, deps);
   await blueprintRoutes(app, deps);
   await sessionRoutes(app, deps);

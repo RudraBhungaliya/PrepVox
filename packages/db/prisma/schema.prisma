@@ -38,12 +38,14 @@ enum TurnRole {
 }
 
 model User {
-  id        String   @id @default(uuid())
+  id           String   @id @default(uuid())
   /// Null until a guest claims their account.
-  email     String?  @unique
-  name      String?
-  createdAt DateTime @default(now())
-  resumes   Resume[]
+  email        String?  @unique
+  name         String?
+  /// Null for guests.
+  passwordHash String?
+  createdAt    DateTime @default(now())
+  resumes      Resume[]
 }
 
 model Resume {

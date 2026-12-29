@@ -97,3 +97,16 @@ export const Progress = z.object({
   claims: z.array(ClaimProgress),
 });
 export type Progress = z.infer<typeof Progress>;
+
+export const Credentials = z.object({
+  email: z.string().trim().toLowerCase().max(254).pipe(z.email('Enter a valid email address')),
+  password: z.string().min(10, 'Use at least 10 characters').max(200),
+});
+export type Credentials = z.infer<typeof Credentials>;
+
+/** `email` is null for a guest. */
+export const Me = z.object({ email: z.string().nullable() });
+export type Me = z.infer<typeof Me>;
+
+export const ResumeSummary = z.object({ id: z.string(), fileName: z.string(), targetRole: z.string(), createdAt: z.string() });
+export type ResumeSummary = z.infer<typeof ResumeSummary>;

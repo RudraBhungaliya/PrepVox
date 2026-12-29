@@ -32,6 +32,11 @@ export async function ensureUser(
     return existing;
   }
   const { id } = await db.user.create({ data: {} });
+  signIn(config, reply, id);
+  return id;
+}
+
+export function signIn(config: Config, reply: FastifyReply, id: string): void {
   reply.setCookie(COOKIE, id, {
     path: '/',
     httpOnly: true,
@@ -40,5 +45,8 @@ export async function ensureUser(
     signed: true,
     maxAge: ONE_YEAR,
   });
-  return id;
+}
+
+export function signOut(reply: FastifyReply): void {
+  reply.clearCookie(COOKIE, { path: '/' });
 }
