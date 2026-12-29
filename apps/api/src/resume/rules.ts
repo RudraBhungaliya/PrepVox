@@ -215,7 +215,11 @@ function findName(header: string[]): string {
     const first = l.split(/\s+[|•·–—]\s+/)[0]!;
     return /^[\p{L}][\p{L}.'’-]*(\s+[\p{L}][\p{L}.'’-]*){0,4}$/u.test(first) && !ROLE.test(first) && !/resume|curriculum/i.test(first);
   });
-  const name = line?.split(/\s+[|•·–—]\s+/)[0] ?? '';
+  return tidyName(line?.split(/\s+[|•·–—]\s+/)[0] ?? '');
+}
+
+/** Resumes often print the name in capitals, which reads badly in a greeting. */
+export function tidyName(name: string): string {
   const shouted = name === name.toUpperCase();
   return shouted ? name.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, (c) => c.toUpperCase()) : name;
 }

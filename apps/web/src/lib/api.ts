@@ -79,7 +79,6 @@ export const api = {
   progress: () => request('/progress', Progress),
   ticket: (id: string) => request(`/sessions/${id}/ticket`, z.object({ ticket: z.string() }), json('POST')),
   endSession: (id: string) => request(`/sessions/${id}/end`, SessionDto, json('POST')),
-  sttToken: (id: string) => request(`/sessions/${id}/voice/token`, z.object({ token: z.string() }), json('POST')),
   report: (id: string) => request(`/sessions/${id}/report`, ReportState),
   createDrill: (id: string, questionNodeId: string) =>
     request(`/sessions/${id}/drills`, SessionDto, json('POST', { questionNodeId })),

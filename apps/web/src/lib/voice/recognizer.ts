@@ -109,10 +109,10 @@ type DeepgramMessage = {
   channel?: { alternatives?: { transcript?: string }[] };
 };
 
-/** Streams PCM to Deepgram over a socket opened with a short-lived token. */
+/** Streams PCM to our API, which passes it to Deepgram. `socketUrl` gives a fresh address each time. */
 export async function createDeepgramRecognizer(
   mic: Microphone,
-  mintToken: () => Promise<string>,
+  socketUrl: (sampleRate: number) => Promise<string>,
   events: RecognizerEvents,
 ): Promise<Recognizer> {
   await mic.context.audioWorklet.addModule('/pcm-worklet.js');
@@ -122,23 +122,22 @@ export async function createDeepgramRecognizer(
   let listening = false;
   let closed = false;
   let retries = 0;
-  let socket: WebSocket;
+  let socket: WebSocket | null = null;
 
+  const lost = () => {
+    if (closed) return;
+    if (retries++ < 3) setTimeout(() => !closed && open().catch(lost), 500 * retries);
+    else events.onFailure('The speech service disconnected. You can type your answers.');
+  };
   const open = async () => {
-    const params = new URLSearchParams({
-      model: 'nova-3',
-      encoding: 'linear16',
-      sample_rate: String(mic.context.sampleRate),
-      channels: '1',
-      interim_results: 'true',
-      smart_format: 'true',
-      endpointing: '300',
-    });
-    const ws = new WebSocket(`wss://api.deepgram.com/v1/listen?${params}`, ['bearer', await mintToken()]);
+    const ws = new WebSocket(await socketUrl(mic.context.sampleRate));
+    if (closed) return ws.close();
     socket = ws;
     await new Promise<void>((resolve, reject) => {
-      ws.onopen = () => resolve();
-      ws.onerror = () => reject(new Error('Could not reach the speech service'));
+      ws.onclose = () => reject(new Error('Could not reach the speech service'));
+      ws.onmessage = ({ data }) => {
+        if ((JSON.parse(String(data)) as DeepgramMessage).type === 'Ready') resolve();
+      };
     });
     ws.onmessage = ({ data }) => {
       const message = JSON.parse(String(data)) as DeepgramMessage;
@@ -147,21 +146,19 @@ export async function createDeepgramRecognizer(
       const text = message.channel?.alternatives?.[0]?.transcript ?? '';
       if (text) events.onText(message.is_final ? text : '', message.is_final ? '' : text);
     };
-    ws.onclose = () => {
-      if (closed) return;
-      if (retries++ < 3) open().catch(() => events.onFailure('The speech service disconnected. You can type your answers.'));
-      else events.onFailure('The speech service disconnected. You can type your answers.');
-    };
+    ws.onclose = lost;
   };
-  await open();
+  try {
+    await open();
+  } catch (error) {
+    closed = true;
+    worklet.disconnect();
+    throw error;
+  }
 
   worklet.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
-    if (listening && socket.readyState === WebSocket.OPEN) socket.send(data);
+    if (listening && socket?.readyState === WebSocket.OPEN) socket.send(data);
   };
-  // The service closes a socket that receives nothing for about 10 seconds.
-  const keepAlive = setInterval(() => {
-    if (!listening && socket.readyState === WebSocket.OPEN) socket.send('{"type":"KeepAlive"}');
-  }, 4000);
 
   return {
     provider: 'deepgram',
@@ -169,10 +166,8 @@ export async function createDeepgramRecognizer(
     pause: () => void (listening = false),
     close() {
       closed = true;
-      clearInterval(keepAlive);
       worklet.disconnect();
-      if (socket.readyState === WebSocket.OPEN) socket.send('{"type":"CloseStream"}');
-      socket.close();
+      socket?.close();
     },
   };
 }
