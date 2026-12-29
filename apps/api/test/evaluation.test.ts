@@ -1,8 +1,7 @@
 import { reportToMarkdown, type BlueprintDto, type EvaluationReport, type QuestionNode, type TranscriptTurn } from '@prepvox/shared';
 import { describe, expect, it } from 'vitest';
-import { evaluate, groupAnswers, pickDrills } from '../src/evaluation/evaluate';
+import { groupAnswers, pickDrills } from '../src/evaluation/evaluate';
 import { evaluateWithRules, pacingScore } from '../src/evaluation/rules';
-import type { Llm } from '../src/llm';
 
 const node = (id: string): QuestionNode => ({
   id,
@@ -48,18 +47,6 @@ describe('rule-based evaluation', () => {
   });
   it('suggests drills for weak answers only', () => {
     expect(pickDrills(draft.perQuestionFeedback, nodes)).toEqual([expect.objectContaining({ questionNodeId: 'q2', topic: 'Topic q2' })]);
-  });
-});
-
-describe('model evaluation', () => {
-  const input = { profile: { name: '', targetRole: '', skills: [], experiences: [], projects: [], education: [], focusAreas: [] }, targetRole: 'Backend Engineer', difficulty: 'MID' as const, answered };
-  it('ignores feedback for unknown questions and fills in any it left out', async () => {
-    const rules = evaluateWithRules(answered);
-    const own = { ...rules.perQuestionFeedback[0]!, score: 88 };
-    const llm = { generate: async () => ({ ...rules, perQuestionFeedback: [{ ...own, questionNodeId: 'q9' }, own] }) } as unknown as Llm;
-    const { draft, engine } = await evaluate(input, llm, { warn: () => {} });
-    expect(engine).toBe('llm');
-    expect(draft.perQuestionFeedback.map((f) => [f.questionNodeId, f.score])).toEqual([['q1', 88], ['q2', rules.perQuestionFeedback[1]!.score]]);
   });
 });
 

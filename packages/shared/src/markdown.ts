@@ -11,6 +11,7 @@ export function reportToMarkdown(report: EvaluationReport, blueprint: BlueprintD
       node && `> ${node.primaryQuestion}`,
       node && `Resume line: *${node.sourceClaim}*`,
       `**Your answer:** ${f.answerSummary}`,
+      f.quotes.length > 0 && `**Based on:** ${f.quotes.map((q) => `“${q}”`).join(' ')}`,
       `**What went well**\n\n${list(f.wentWell)}`,
       `**What was missing**\n\n${list(f.missing)}`,
       `**Stronger answer**\n\n${f.strongerAnswer.map((s, n) => `${n + 1}. ${s}`).join('\n')}`,

@@ -7,6 +7,8 @@ export const QuestionFeedback = z.object({
   questionNodeId: z.string(),
   score,
   answerSummary: text,
+  /** Short phrases copied from the candidate's answer that the feedback rests on. */
+  quotes: z.array(text).max(4).default([]),
   wentWell: z.array(text).max(5),
   missing: z.array(text).max(5),
   /** An outline built from the candidate's own project, not a script to memorise. */
@@ -21,7 +23,24 @@ export const RetryDrill = z.object({
 });
 export type RetryDrill = z.infer<typeof RetryDrill>;
 
-/** The part of the report a model (or the rule-based scorer) judges. */
+/** One reviewer's judgement of one answer, before the scores are combined. */
+export const AnswerReview = QuestionFeedback.omit({ questionNodeId: true, score: true }).extend({
+  technicalDepth: score,
+  clarity: score,
+  resumeConsistency: score,
+});
+export type AnswerReview = z.infer<typeof AnswerReview>;
+
+export const ReviewSummary = z.object({
+  strengths: z.array(text).max(4),
+  weakAreas: z.array(text).max(4),
+});
+export type ReviewSummary = z.infer<typeof ReviewSummary>;
+
+export const answerScore = (r: Pick<AnswerReview, 'technicalDepth' | 'clarity' | 'resumeConsistency'>) =>
+  Math.round(r.technicalDepth * 0.45 + r.resumeConsistency * 0.3 + r.clarity * 0.25);
+
+/** The part of the report that comes from judging answers. Pacing and the total are added later. */
 export const EvaluationDraft = z.object({
   technicalDepthScore: score,
   clarityScore: score,

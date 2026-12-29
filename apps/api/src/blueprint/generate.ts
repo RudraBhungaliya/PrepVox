@@ -1,7 +1,6 @@
 import {
   QUESTION_COUNT,
   QuestionGraph,
-  blueprintPrompt,
   listClaims,
   type BlueprintConfig,
   type Engine,
@@ -9,6 +8,7 @@ import {
   type ResumeProfile,
 } from '@prepvox/shared';
 import type { FastifyBaseLogger } from 'fastify';
+import { planQuestions } from '../agents/question-graph';
 import { AppError } from '../errors';
 import type { Llm } from '../llm';
 import { buildGraphWithRules } from './rules';
@@ -27,21 +27,12 @@ export async function generateBlueprint(
   let nodes: QuestionNode[] = [];
   let engine: Engine = 'rules';
   if (llm) {
-    try {
-      const draft = await llm.generate({
-        name: 'question_graph',
-        prompt: blueprintPrompt(profile, config),
-        schema: QuestionGraph,
-      });
-      const grounded = groundNodes(draft.nodes, claims);
-      if (grounded.length >= Math.min(target, claims.length) / 2) {
-        nodes = grounded;
-        engine = 'llm';
-      } else {
-        log.warn({ kept: grounded.length }, 'LLM questions were not grounded in the resume; using rules');
-      }
-    } catch (err) {
-      log.warn({ err }, 'LLM blueprint generation failed; using rules');
+    const planned = await planQuestions({ profile, config, claims }, llm, log);
+    if (planned.length >= Math.min(target, claims.length) / 2) {
+      nodes = planned;
+      engine = 'llm';
+    } else {
+      log.warn({ kept: planned.length }, 'the planner produced too few usable questions; using rules');
     }
   }
   if (nodes.length < target) {
@@ -53,29 +44,3 @@ export async function generateBlueprint(
   const graph = QuestionGraph.parse({ nodes });
   return { graph, engine, focusAreas: [...new Set(nodes.map((n) => n.topic))].slice(0, 8) };
 }
-
-/**
- * Replaces each sourceClaim with the exact resume line it came from, and drops any question
- * whose claim cannot be matched to the resume.
- */
-export function groundNodes(nodes: QuestionNode[], claims: string[]): QuestionNode[] {
-  return nodes.flatMap((node) => {
-    const match = closestClaim(node.sourceClaim, claims);
-    return match ? [{ ...node, sourceClaim: match }] : [];
-  });
-}
-
-function closestClaim(text: string, claims: string[]): string | null {
-  const wanted = tokens(text);
-  if (!wanted.size) return null;
-  let best: { claim: string; score: number } | null = null;
-  for (const claim of claims) {
-    const have = tokens(claim);
-    const shared = [...wanted].filter((t) => have.has(t)).length;
-    const score = (2 * shared) / (wanted.size + have.size);
-    if (!best || score > best.score) best = { claim, score };
-  }
-  return best && best.score >= 0.7 ? best.claim : null;
-}
-
-const tokens = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);

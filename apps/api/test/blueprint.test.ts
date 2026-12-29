@@ -1,6 +1,7 @@
 import { QUESTION_COUNT, RoundType, listClaims, type BlueprintConfig, type QuestionNode } from '@prepvox/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { generateBlueprint, groundNodes } from '../src/blueprint/generate';
+import { generateBlueprint } from '../src/blueprint/generate';
+import { groundNodes } from '../src/blueprint/ground';
 import { buildGraphWithRules, introduce } from '../src/blueprint/rules';
 import type { Llm } from '../src/llm';
 import { parseResumeWithRules } from '../src/resume/rules';
@@ -11,7 +12,7 @@ const claims = listClaims(profile).map((c) => c.text);
 const config: BlueprintConfig = { targetRole: 'Backend Engineer', roundType: 'MIXED', difficulty: 'MID', durationMin: 20 };
 const log = { warn: () => {} };
 const fakeLlm = (nodes: QuestionNode[]) =>
-  ({ generate: async () => ({ nodes }), stream: () => { throw new Error('unused'); } }) as unknown as Llm;
+  ({ generate: async ({ name }: { name: string }) => (name === 'critique' ? { verdicts: [] } : { nodes }), stream: () => { throw new Error('unused'); } }) as unknown as Llm;
 
 describe('rule-based questions', () => {
   it.each(RoundType.options)('fills a %s round with distinct questions tied to resume lines', (roundType) => {
@@ -43,7 +44,7 @@ describe('grounding model output', () => {
     expect(result.graph.nodes).toHaveLength(7);
   });
   it('tops up a short but valid model plan', async () => {
-    const nodes = claims.slice(0, 4).map((sourceClaim) => ({ ...node, sourceClaim }));
+    const nodes = claims.slice(0, 4).map((sourceClaim, i) => ({ ...node, sourceClaim, primaryQuestion: `What was hardest about item ${i}?` }));
     const result = await generateBlueprint(profile, config, fakeLlm(nodes), log);
     expect(result.engine).toBe('llm');
     expect(new Set(result.graph.nodes.map((n) => n.id)).size).toBe(result.graph.nodes.length);

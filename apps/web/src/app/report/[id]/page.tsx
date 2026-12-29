@@ -211,6 +211,16 @@ function Question({ feedback, node }: { feedback: QuestionFeedback; node: Questi
         )}
         <h4 className="mt-5 font-medium">Your answer</h4>
         <p className="text-muted mt-1 break-words">{feedback.answerSummary}</p>
+        {feedback.quotes.length > 0 && (
+          <>
+            <h4 className="mt-5 font-medium">In your words</h4>
+            {feedback.quotes.map((quote) => (
+              <blockquote key={quote} className="font-doc border-line mt-2 border-l-2 pl-4">
+                “{quote}”
+              </blockquote>
+            ))}
+          </>
+        )}
       </div>
       <div className="space-y-5">
         {feedback.wentWell.length > 0 && <Bullets title="What went well" items={feedback.wentWell} />}

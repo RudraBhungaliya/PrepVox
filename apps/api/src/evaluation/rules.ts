@@ -24,11 +24,15 @@ const clamp = (n: number) => Math.round(Math.min(95, Math.max(5, n)));
 const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean).length;
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 
-type Scored = { depth: number; clarity: number; consistency: number; feedback: QuestionFeedback };
+export type Scored = { depth: number; clarity: number; consistency: number; feedback: QuestionFeedback };
 
 /** Scores what can be observed in the words themselves. A rough guide for when no model is set up. */
 export function evaluateWithRules(answered: Answered[]): EvaluationDraft {
-  const scored = answered.map(scoreAnswer);
+  return summarizeScores(answered, answered.map(scoreAnswer));
+}
+
+/** Combines per-answer scores, and writes strengths and weak areas from them. */
+export function summarizeScores(answered: Answered[], scored: Scored[]): EvaluationDraft {
   const depth = clamp(mean(scored.map((s) => s.depth)));
   const clarity = clamp(mean(scored.map((s) => s.clarity)));
   const consistency = clamp(mean(scored.map((s) => s.consistency)));
@@ -56,7 +60,7 @@ export function evaluateWithRules(answered: Answered[]): EvaluationDraft {
   };
 }
 
-function scoreAnswer({ node, answer }: Answered): Scored {
+export function scoreAnswer({ node, answer }: Answered): Scored {
   const words = wordsOf(answer);
   const has = {
     reason: count(answer, REASON),
@@ -115,6 +119,7 @@ function scoreAnswer({ node, answer }: Answered): Scored {
       questionNodeId: node.id,
       score,
       answerSummary: summarize(answer),
+      quotes: [],
       wentWell: wentWell.slice(0, 4),
       missing: missing.slice(0, 4),
       strongerAnswer: outline(node),
