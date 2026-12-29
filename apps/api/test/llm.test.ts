@@ -55,6 +55,20 @@ describe('when the main model is unavailable', () => {
     const llm = createLlm(config, async () => replies.shift()!)!;
     await expect(llm.generate({ name: 'x', prompt, schema })).resolves.toEqual({ n: 3 });
   });
+  it('retries the live model when the main one is out of quota for the day', async () => {
+    const asked: string[] = [];
+    let busy = 1;
+    const llm = createLlm(config, async (_url, init) => {
+      asked.push(modelOf(init));
+      if (modelOf(init) === 'big') return new Response('quota', { status: 429 });
+      return busy-- > 0 ? new Response('busy', { status: 503 }) : completion('{"n":4}');
+    })!;
+    await expect(llm.generate({ name: 'x', prompt, schema, timeoutMs: 2_000 })).resolves.toEqual({ n: 4 });
+    expect(asked).toEqual(['big', 'fast', 'big', 'fast']);
+    await llm.generate({ name: 'x', prompt, schema });
+    expect(asked.at(-1)).toBe('fast');
+    expect(asked).toHaveLength(5);
+  });
   it('streams from the main model when the live one is busy', async () => {
     const llm = createLlm(config, async (_url, init) =>
       modelOf(init) === 'fast' ? new Response('', { status: 503 }) : new Response('data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n'))!;

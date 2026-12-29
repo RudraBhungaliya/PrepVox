@@ -79,6 +79,11 @@ describe('decideMove', () => {
   });
 });
 
+it('does not call an answer about teamwork off-topic', () => {
+  const text = 'We basically rotated who led the whiteboard sessions and kept the vibe pretty open so folks felt comfortable just jumping in.';
+  expect(analyzeAnswer(text, { ...nodes[0]!, kind: 'experience' }).offTopic).toBe(false);
+});
+
 it('does not mistake a long answer for a command', () => {
   const text = `${STRONG} We decided to skip the queue entirely and move on.`;
   expect(analyzeAnswer(text, nodes[0]!).intent).toBe('answer');
