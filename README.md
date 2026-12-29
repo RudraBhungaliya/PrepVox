@@ -1,3 +1,69 @@
 # PrepVox
 
 Voice-first mock interviews built from your own resume. PrepVox reads your resume, asks about the specific projects, decisions and numbers on it, and then tells you which answers held up.
+
+1. **Add a resume** as a PDF, DOCX or pasted text, and correct anything that was misread.
+2. **Set up a round**: role, type, level and length. Every question is tied to an exact line on your resume.
+3. **Talk it through.** The interviewer follows up on vague answers, digs into strong ones and keeps an eye on the time. You can type instead.
+4. **Read your report**, then retry weak questions as five-minute drills.
+
+## Run it locally
+
+You need Node 22.18 or later (22 or 24 LTS recommended), pnpm 11, and PostgreSQL.
+
+```bash
+docker compose up -d          # Postgres and Redis; skip if you run your own
+cp .env.example .env          # set DATABASE_URL if you skipped Docker
+pnpm install
+pnpm --filter @prepvox/db run deploy   # create the tables
+pnpm dev
+```
+
+Open http://localhost:3000. If you change the web port, set `WEB_ORIGIN` to match.
+
+No API keys are needed to try it. Each service has a built-in fallback:
+
+| Service | With a key | Without |
+| --- | --- | --- |
+| Language model (`LLM_API_KEY`) | Any OpenAI-compatible endpoint, Gemini by default | Rules parse the resume, write questions, choose follow-ups and score answers |
+| Speech (`DEEPGRAM_API_KEY`) | Deepgram Nova-3 and Aura-2 | The browser's speech recognition and voices |
+| Live session cache (`REDIS_URL`) | Redis | In memory |
+
+The rule-based fallback is useful for development and a rough practice run. For real feedback, add an LLM key. Browser speech recognition works in Chrome, Edge and Safari; in Chrome, audio is processed by Google. Other browsers can type answers or use Deepgram.
+
+Every variable is described in [.env.example](.env.example).
+
+## How it fits together
+
+```
+apps/web         Next.js app: setup, interview room, report
+apps/api         Fastify API and the live interview WebSocket
+packages/db      Prisma schema, migrations, seed
+packages/shared  Zod schemas, live protocol, prompts
+```
+
+- **Grounding.** Questions from the model are matched back to resume lines, and any that cannot be matched are dropped.
+- **Turn-taking.** Code decides the next move (probe, redirect, move on, wrap up) from the answer and the time left. The model only phrases it. If it is slow or fails, a prepared line is used.
+- **Live connection.** The browser fetches a signed 60-second ticket and opens `/live`. Replies stream as text, and speech starts at the first full sentence. Transcripts are saved turn by turn, so a dropped connection or reload can resume.
+- **Sessions** move `CREATED → LIVE → COMPLETED`, or to `FAILED`, with each change guarded in the database.
+- **Accounts.** Visitors are guests identified by a signed cookie. Clearing cookies loses access to past interviews.
+
+## Development
+
+```bash
+pnpm typecheck
+pnpm test        # API tests need TEST_DATABASE_URL, a separate migrated database
+pnpm build
+pnpm --filter @prepvox/db seed
+```
+
+To create and migrate the test database when using Docker:
+
+```bash
+docker compose exec postgres createdb -U prepvox prepvox_test
+DATABASE_URL=postgresql://prepvox:prepvox@localhost:5432/prepvox_test pnpm --filter @prepvox/db run deploy
+```
+
+## Deploying
+
+Run `pnpm build`, then `pnpm start` in `apps/api` and `apps/web`. In production, set `NODE_ENV=production`, `SESSION_SECRET`, `COOKIE_SECURE=true`, `WEB_ORIGIN`, `API_URL` and a `wss://` address for `NEXT_PUBLIC_WS_URL` (read at build time). Run one API instance: it tracks open interviews and rate limits in memory.
