@@ -15,7 +15,7 @@ import type { Deps } from '../app';
 import { currentUserId, requireUserId } from '../auth';
 import type { Config } from '../config';
 import { AppError, notFound } from '../errors';
-import { ReportService, toReportDto } from '../evaluation/evaluate';
+import { ReportService, groupAnswers, toReportDto } from '../evaluation/evaluate';
 import { completeSession, isOverdue, toTurn } from '../interview/lifecycle';
 import { relaySpeech } from '../interview/listen';
 import { InterviewRunner } from '../interview/runner';
@@ -127,7 +127,8 @@ export async function sessionRoutes(app: FastifyInstance, deps: Deps) {
     if (session.status !== 'COMPLETED') throw new AppError(409, 'NOT_FINISHED', 'Finish the interview to see your report.');
     const report = await db.evaluationReport.findUnique({ where: { sessionId: session.id } });
     if (report) return { state: 'ready', report: toReportDto(report) };
-    if (!session.turns.some((t) => t.role === 'CANDIDATE')) return { state: 'no_answers' };
+    const { nodes } = QuestionGraph.parse(session.blueprint.questionGraphJson);
+    if (!groupAnswers(nodes, session.turns.map(toTurn)).length) return { state: 'no_answers' };
     // Also covers a report lost to a restart.
     reports.ensure(session.id);
     return { state: 'pending' };

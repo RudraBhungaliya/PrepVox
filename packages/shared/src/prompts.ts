@@ -165,6 +165,7 @@ export function answerReviewPrompt(meta: ReviewMeta, node: QuestionNode, exchang
       '- For a fundamentals question, technicalDepth is mainly correctness: say plainly what was wrong, and make strongerAnswer explain the concept.',
       'Rules:',
       '- quotes: one to three short phrases copied word for word from the CANDIDATE that your judgement rests on.',
+      '- If the interviewer gave a hint, credit only what the candidate added beyond it. Asking for a hint, a repeat or time to think is not a fault.',
       '- Base every remark on what was actually said. Never invent an answer.',
       '- strongerAnswer: 3 to 5 steps built on the candidate’s own project. Where a fact is unknown, tell them what to fill in rather than making it up.',
       '- Speech recognition may garble technical terms; do not penalise obvious transcription errors.',

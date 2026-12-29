@@ -46,6 +46,10 @@ describe('rule-based evaluation', () => {
     expect(perQuestionFeedback[0]!.score).toBeLessThanOrEqual(50);
     expect(perQuestionFeedback[0]!.missing[0]).toMatch(/did not mention/);
   });
+  it('does not score requests for hints or time as answers', () => {
+    const turns = [said('q1', 'Can I have a hint?'), said('q1', 'Give me a moment.'), said('q2', 'Could you repeat that?'), said('q1', 'We used Redis.')];
+    expect(groupAnswers([node('q1'), node('q2')], turns).map((a) => [a.node.id, a.answer])).toEqual([['q1', 'We used Redis.']]);
+  });
   it('scores fundamentals on the facts the answer covers', () => {
     const basics: QuestionNode = {
       ...node('q1'), kind: 'fundamentals', topic: 'React fundamentals', sourceClaim: 'Frontend: React',

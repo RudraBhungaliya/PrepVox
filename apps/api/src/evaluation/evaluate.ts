@@ -9,6 +9,7 @@ import {
   type TranscriptTurn,
 } from '@prepvox/shared';
 import type { FastifyBaseLogger } from 'fastify';
+import { isAside } from '../interview/analyze';
 import { toTurn } from '../interview/lifecycle';
 import type { Llm } from '../llm';
 import { reviewInterview } from '../agents/review-graph';
@@ -21,7 +22,7 @@ const MAX_DRILLS = 3;
 export function groupAnswers(nodes: QuestionNode[], turns: TranscriptTurn[]): Answered[] {
   return nodes.flatMap((node) => {
     const exchange = turns.filter((t) => t.questionNodeId === node.id);
-    const answer = exchange.filter((t) => t.role === 'CANDIDATE').map((t) => t.content).join(' ');
+    const answer = exchange.filter((t) => t.role === 'CANDIDATE' && !isAside(t.content)).map((t) => t.content).join(' ');
     return answer ? [{ node, exchange, answer }] : [];
   });
 }
@@ -100,7 +101,7 @@ export class ReportService {
       technicalDepthScore: draft.technicalDepthScore,
       clarityScore: draft.clarityScore,
       resumeConsistencyScore: draft.resumeConsistencyScore,
-      pacingScore: pacingScore(turns),
+      pacingScore: pacingScore(turns.filter((t) => t.role !== 'CANDIDATE' || !isAside(t.content))),
     };
     await this.db.evaluationReport.upsert({
       where: { sessionId },
