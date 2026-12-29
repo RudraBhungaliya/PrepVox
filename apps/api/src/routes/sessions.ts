@@ -1,4 +1,3 @@
-import { Readable } from 'node:stream';
 import type { Prisma } from '@prepvox/db';
 import {
   ClientMessage,
@@ -17,6 +16,7 @@ import { currentUserId, requireUserId } from '../auth';
 import { AppError, notFound } from '../errors';
 import { ReportService, toReportDto } from '../evaluation/evaluate';
 import { completeSession, isOverdue, toTurn } from '../interview/lifecycle';
+import { relaySpeech } from '../interview/listen';
 import { InterviewRunner } from '../interview/runner';
 import { mintTicket, verifyTicket } from '../interview/ticket';
 import { toBlueprintDto } from './blueprints';
@@ -166,12 +166,31 @@ export async function sessionRoutes(app: FastifyInstance, deps: Deps) {
     return voice;
   }
 
-  app.post('/sessions/:id/voice/token', async (request) => (await requireVoice(request)).mintSttToken());
-
   app.post('/sessions/:id/voice/speak', async (request, reply) => {
     const { text } = z.object({ text: z.string().trim().min(1).max(1000) }).parse(request.body);
     const { audio, contentType } = await (await requireVoice(request)).speak(text);
-    return reply.type(contentType).send(Readable.fromWeb(audio as Parameters<typeof Readable.fromWeb>[0]));
+    return reply.type(contentType).send(audio);
+  });
+
+  const listeners = new Map<string, () => void>();
+
+  /** Speech to text for one interview. Takes the same ticket as `/live`. */
+  app.get('/listen', { websocket: true }, async (socket, request) => {
+    const query = z.object({ ticket: z.string().max(300), sampleRate: z.coerce.number().int().min(8000).max(96_000) }).safeParse(request.query);
+    const { origin } = request.headers;
+    const sessionId = query.success && (!origin || origin === config.WEB_ORIGIN) ? verifyTicket(query.data.ticket, config.SESSION_SECRET) : null;
+    if (!query.success || !sessionId || !voice) return socket.close(1008);
+    const session = await db.interviewSession.findUnique({ where: { id: sessionId }, include: { blueprint: true } });
+    if (!session || (session.status !== 'CREATED' && session.status !== 'LIVE') || isOverdue(session)) return socket.close(1008);
+    if (socket.readyState !== socket.OPEN) return;
+
+    // One at a time per interview, and never far past its planned length.
+    listeners.get(sessionId)?.();
+    const stop = relaySpeech(socket, voice, query.data.sampleRate, (session.blueprint.durationMin + 15) * 60_000);
+    listeners.set(sessionId, stop);
+    socket.on('close', () => {
+      if (listeners.get(sessionId) === stop) listeners.delete(sessionId);
+    });
   });
 
   const connections = new Map<string, () => void>();

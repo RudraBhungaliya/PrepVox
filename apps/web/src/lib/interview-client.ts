@@ -364,8 +364,11 @@ export class InterviewClient {
     try {
       this.mic = await Microphone.open();
       if (this.capabilities.stt === 'deepgram') {
-        const mint = async () => (await api.sttToken(this.sessionId)).token;
-        this.recognizer = await createDeepgramRecognizer(this.mic, mint, events).catch(() => null);
+        const url = async (sampleRate: number) => {
+          const { ticket } = await api.ticket(this.sessionId);
+          return `${process.env.NEXT_PUBLIC_WS_URL}/listen?${new URLSearchParams({ ticket, sampleRate: String(sampleRate) })}`;
+        };
+        this.recognizer = await createDeepgramRecognizer(this.mic, url, events).catch(() => null);
       }
       if (!this.recognizer) {
         if (!canRecognizeInBrowser()) throw new Error('This browser cannot turn speech into text. You can type your answers, or use Chrome or Edge.');

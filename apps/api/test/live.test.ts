@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Progress, ReportState, ServerMessage, SessionDto } from '@prepvox/shared';
+import websocket from '@fastify/websocket';
+import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Deps } from '../src/app';
 import type { Llm } from '../src/llm';
@@ -137,20 +139,84 @@ describe('live interview', () => {
 });
 
 describe('voice routes', () => {
-  it('mints tokens and proxies speech without exposing the key', async () => {
-    const fetchFn = vi.fn<typeof fetch>(async (url) =>
-      String(url).endsWith('/auth/grant')
-        ? Response.json({ access_token: 'jwt', expires_in: 30 })
-        : new Response('mp3', { headers: { 'content-type': 'audio/mpeg' } }),
+  /** Stands in for the speech service: echoes back how many bytes it was sent. */
+  async function speechService() {
+    const service = Fastify();
+    await service.register(websocket);
+    const seen = { url: '', protocols: '', texts: [] as string[], drop: () => {} };
+    service.get('/v1/listen', { websocket: true }, (socket, request) => {
+      seen.url = request.url;
+      seen.protocols = String(request.headers['sec-websocket-protocol']);
+      seen.drop = () => socket.close();
+      socket.on('message', (data: Buffer, isBinary: boolean) => {
+        if (!isBinary) return seen.texts.push(data.toString());
+        socket.send(JSON.stringify({ type: 'Results', is_final: true, channel: { alternatives: [{ transcript: `${data.length} bytes` }] } }));
+      });
+    });
+    const address = await service.listen({ port: 0, host: '127.0.0.1' });
+    const voice = createDeepgram(
+      { DEEPGRAM_API_KEY: 'secret', DEEPGRAM_TTS_MODEL: 'aura-2-thalia-en' },
+      async () => new Response('mp3', { headers: { 'content-type': 'audio/mpeg' } }),
+      (url, protocols) => new WebSocket(url.replace('wss://api.deepgram.com', address.replace('http', 'ws')), protocols),
     );
-    const voice = createDeepgram({ DEEPGRAM_API_KEY: 'secret', DEEPGRAM_TTS_MODEL: 'aura-2-thalia-en' }, fetchFn);
+    return { service, seen, voice };
+  }
+
+  it('passes audio to the speech service and transcripts back, without exposing the key', async () => {
+    const { service, seen, voice } = await speechService();
+    try {
+      const { session, post } = await setup({ voice });
+      const { ticket } = (await post(`/sessions/${session.id}/ticket`)).json();
+      const got: string[] = [];
+      let closed = 0;
+      const socket = await ctx.app.injectWS(`/listen?ticket=${ticket}&sampleRate=48000`, {}, {
+        onInit: (ws) => {
+          ws.on('message', (raw: Buffer) => got.push(raw.toString()));
+          ws.on('close', (code: number) => (closed = code));
+        },
+      });
+      await vi.waitFor(() => expect(got).toEqual(['{"type":"Ready"}']));
+      expect(seen.protocols).toContain('secret');
+      expect(seen.url).toContain('sample_rate=48000');
+      socket.send(Buffer.alloc(320));
+      socket.send('{"type":"Configure"}');
+      await vi.waitFor(() => expect(got[1]).toContain('320 bytes'));
+      expect(got.join()).not.toContain('secret');
+      expect(seen.texts).toEqual([]);
+      seen.drop();
+      await vi.waitFor(() => expect(closed).toBe(1011));
+    } finally {
+      await service.close();
+    }
+  });
+  it('turns away listeners without a valid ticket, or after the interview', async () => {
+    const { service, seen, voice } = await speechService();
+    try {
+      const { session, post } = await setup({ voice });
+      const { ticket } = (await post(`/sessions/${session.id}/ticket`)).json();
+      const closeCode = async (query: string) => {
+        let code = 0;
+        await ctx.app.injectWS(`/listen?${query}`, {}, { onInit: (ws) => ws.on('close', (c: number) => (code = c)) });
+        return vi.waitFor(() => (expect(code).not.toBe(0), code));
+      };
+      expect(await closeCode('ticket=forged.1.x&sampleRate=48000')).toBe(1008);
+      expect(await closeCode(`ticket=${ticket}&sampleRate=1`)).toBe(1008);
+      await ctx.db.interviewSession.update({ where: { id: session.id }, data: { status: 'COMPLETED', endedAt: new Date() } });
+      expect(await closeCode(`ticket=${ticket}&sampleRate=48000`)).toBe(1008);
+      expect(seen.url).toBe('');
+    } finally {
+      await service.close();
+    }
+  });
+  it('proxies the interviewer’s voice', async () => {
+    const { service, voice } = await speechService();
     const { session, post } = await setup({ voice });
-    expect((await post(`/sessions/${session.id}/voice/token`)).json()).toEqual({ token: 'jwt', expiresInSec: 30 });
     const audio = await post(`/sessions/${session.id}/voice/speak`, { text: 'Hello' });
     expect([audio.headers['content-type'], audio.body]).toEqual(['audio/mpeg', 'mp3']);
+    await service.close();
   });
   it('says so when no provider is configured', async () => {
     const { session, post } = await setup();
-    expect((await post(`/sessions/${session.id}/voice/token`)).json().error.code).toBe('VOICE_NOT_CONFIGURED');
+    expect((await post(`/sessions/${session.id}/voice/speak`, { text: 'Hello' })).json().error.code).toBe('VOICE_NOT_CONFIGURED');
   });
 });
