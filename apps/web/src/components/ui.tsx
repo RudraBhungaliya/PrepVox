@@ -2,12 +2,12 @@ import Link from 'next/link';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
 const BUTTON = {
-  primary: 'bg-pine text-white hover:bg-pine-deep',
-  secondary: 'border border-line bg-surface hover:border-pine',
-  quiet: 'text-pine underline-offset-4 hover:underline px-0',
+  primary: 'px-5 bg-pine text-white hover:bg-pine-deep',
+  secondary: 'px-5 border border-line bg-surface hover:border-pine',
+  quiet: 'text-pine underline-offset-4 hover:underline',
 };
 type Variant = keyof typeof BUTTON;
-const base = 'inline-flex items-center justify-center gap-2 rounded-md px-5 py-2.5 font-medium transition-colors disabled:opacity-55';
+const base = 'inline-flex items-center justify-center gap-2 rounded-md py-2.5 font-medium transition-colors disabled:opacity-55';
 
 export function Button({ variant = 'primary', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
   return <button type="button" className={`${base} ${BUTTON[variant]} ${className}`} {...props} />;
