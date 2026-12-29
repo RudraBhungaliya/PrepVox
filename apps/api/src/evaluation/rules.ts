@@ -19,6 +19,8 @@ const RESULT = /\b(as a result|in the end|resulted|reduced|improved|increased|dr
 const OWNERSHIP = /\bI\s+(\w+ed|built|wrote|led|chose|ran|made|set|found)\b/g;
 const FILLER = /\b(um+|uh+|like,|you know|basically|sort of|kind of|i mean)\b/gi;
 
+const OFF_CLAIM_MAX = 50;
+
 const count = (text: string, re: RegExp) => (text.match(re) ?? []).length;
 const clamp = (n: number) => Math.round(Math.min(95, Math.max(5, n)));
 const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean).length;
@@ -93,7 +95,9 @@ export function scoreAnswer({ node, answer }: Answered): Scored {
     15 + substance * (15 + Math.min(1, covered * 2) * 25 + cap(has.ownership, 2) * 8 + (claimHasMetric ? cap(has.measure, 2) * 10 + (has.number ? 8 : 0) : 20)),
   );
   if (node.kind === 'fundamentals') return scoreFundamentals(node, answer, clarity);
-  const score = clamp(depth * 0.45 + consistency * 0.3 + clarity * 0.25);
+  const judged = clamp(depth * 0.45 + consistency * 0.3 + clarity * 0.25);
+  // However well argued, an answer about something else is not a strong point.
+  const score = covered === 0 ? Math.min(judged, OFF_CLAIM_MAX) : judged;
 
   const wentWell = [
     has.tradeoff > 0 && 'You compared your choice with an alternative.',

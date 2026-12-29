@@ -73,7 +73,9 @@ describe('live interview', () => {
     const progress: Progress = (await ctx.app.inject({ url: '/progress', cookies })).json();
     expect(progress.interviews).toMatchObject([{ sessionId: session.id, overallScore: result.report.overallScore }]);
     expect(progress.claims).toMatchObject([{ questionNodeId: 'q1', scores: [result.report.perQuestionFeedback[0]!.score] }]);
-    expect((await ctx.app.inject({ url: '/progress' })).json()).toEqual({ interviews: [], claims: [] });
+    expect(progress.areas).toHaveLength(1);
+    expect(progress.skills).toMatchObject({ pacingScore: result.report.pacingScore });
+    expect((await ctx.app.inject({ url: '/progress' })).json()).toEqual({ interviews: [], areas: [], skills: null, claims: [] });
   });
 
   it('reports nothing to score when the candidate never answered', async () => {

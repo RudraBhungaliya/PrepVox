@@ -1,9 +1,10 @@
 'use client';
 
-import { ROUND_LABELS, type ClaimProgress, type SessionSummary } from '@prepvox/shared';
+import { KIND_LABELS, ROUND_LABELS, STRONG_FROM, WEAK_BELOW, type ClaimProgress, type Progress, type SessionSummary } from '@prepvox/shared';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { ScoreBars } from '@/components/score-bars';
 import { ScoreTrend } from '@/components/score-trend';
 import { Button, ButtonLink, ErrorNote, LoadState, Page } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -30,7 +31,13 @@ export default function ProgressPage() {
       ) : (
         <div className="space-y-14">
           {data.interviews.length > 1 && <ScoreTrend interviews={data.interviews} />}
-          {data.claims.length > 0 && <Claims claims={data.claims} />}
+          {data.claims.length > 0 && (
+            <>
+              <StrongAndWeak claims={data.claims} />
+              <Averages areas={data.areas} skills={data.skills} />
+              <Claims claims={data.claims} />
+            </>
+          )}
           <section>
             <h2 className="mb-4 text-2xl font-semibold">Interviews</h2>
             <ul className="divide-line border-line divide-y border-y">
@@ -45,6 +52,62 @@ export default function ProgressPage() {
   );
 }
 
+/** Fundamentals share a skills line, so the technology says more than the line does. */
+const nameOf = (c: ClaimProgress) => (c.kind === 'fundamentals' ? c.topic : c.claim);
+const latest = (c: ClaimProgress) => c.scores.at(-1)!;
+
+function StrongAndWeak({ claims }: { claims: ClaimProgress[] }) {
+  const strong = claims.filter((c) => latest(c) >= STRONG_FROM).reverse().slice(0, 3);
+  const weak = claims.filter((c) => latest(c) < WEAK_BELOW).slice(0, 3);
+  return (
+    <div className="grid gap-10 sm:grid-cols-2">
+      <PointList title="Strong points" items={strong} note={(c) => c.praise} empty={`Nothing has scored ${STRONG_FROM} or more yet. Retry a question below to get there.`} />
+      <PointList title="Weak points" items={weak} note={(c) => c.advice} empty={`Nothing is below ${WEAK_BELOW}. Try a harder level or a longer round.`} />
+    </div>
+  );
+}
+
+function PointList({ title, items, note, empty }: { title: string; items: ClaimProgress[]; note: (c: ClaimProgress) => string | null; empty: string }) {
+  return (
+    <section>
+      <h2 className="text-2xl font-semibold">{title}</h2>
+      {items.length === 0 && <p className="text-muted mt-3">{empty}</p>}
+      <ul className="mt-3 space-y-5">
+        {items.map((c) => (
+          <li key={nameOf(c)}>
+            <p className="font-doc leading-relaxed">{nameOf(c)}</p>
+            <p className="text-muted mt-1 text-sm">
+              {KIND_LABELS[c.kind]}, {latest(c)} out of 100. {note(c)}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Averages({ areas, skills }: Pick<Progress, 'areas' | 'skills'>) {
+  return (
+    <section>
+      <h2 className="mb-6 text-2xl font-semibold">Average scores</h2>
+      <div className="grid gap-10 sm:grid-cols-2">
+        <ScoreBars title="By type of question" rows={areas.map((a) => ({ label: KIND_LABELS[a.kind], hint: a.topics === 1 ? '1 topic' : `${a.topics} topics`, value: a.average }))} />
+        {skills && (
+          <ScoreBars
+            title="By how you answer"
+            rows={[
+              { label: 'Technical depth', value: skills.technicalDepthScore },
+              { label: 'Resume consistency', value: skills.resumeConsistencyScore },
+              { label: 'Clarity and structure', value: skills.clarityScore },
+              { label: 'Pacing', value: skills.pacingScore },
+            ]}
+          />
+        )}
+      </div>
+    </section>
+  );
+}
+
 function Claims({ claims }: { claims: ClaimProgress[] }) {
   const router = useRouter();
   const [all, setAll] = useState(false);
@@ -53,7 +116,7 @@ function Claims({ claims }: { claims: ClaimProgress[] }) {
   return (
     <section>
       <h2 className="text-2xl font-semibold">How your resume holds up</h2>
-      <p className="text-muted mt-2">Each line you’ve been asked about, weakest first.</p>
+      <p className="text-muted mt-2">Everything you’ve been asked about, weakest first.</p>
       {error && (
         <div className="mt-4">
           <ErrorNote>{error}</ErrorNote>
@@ -61,12 +124,12 @@ function Claims({ claims }: { claims: ClaimProgress[] }) {
       )}
       <ul className="divide-line mt-4 divide-y">
         {(all ? claims : claims.slice(0, FIRST_LINES)).map((c) => (
-          <li key={c.claim} className="flex items-center justify-between gap-6 py-4">
+          <li key={nameOf(c)} className="flex items-center justify-between gap-6 py-4">
             <div>
-              <p className="font-doc leading-relaxed">{c.claim}</p>
+              <p className="font-doc leading-relaxed">{nameOf(c)}</p>
               <p className="text-muted mt-1 text-sm tabular-nums">{c.scores.length > 1 ? `Scores so far: ${c.scores.slice(-5).join(', ')}` : `Scored ${c.scores[0]}`}</p>
             </div>
-            <Button variant="secondary" disabled={busy} onClick={() => retry(c)} aria-label={`Practise: ${c.claim}`}>
+            <Button variant="secondary" disabled={busy} onClick={() => retry(c)} aria-label={`Practise: ${nameOf(c)}`}>
               Practise
             </Button>
           </li>
