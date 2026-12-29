@@ -5,7 +5,9 @@ Voice-first mock interviews built from your own resume. PrepVox reads your resum
 1. **Add a resume** as a PDF, DOCX or pasted text, and correct anything that was misread.
 2. **Set up a round**: role, type, level and length. Every question is tied to an exact line on your resume.
 3. **Talk it through.** The interviewer follows up on vague answers, digs into strong ones and keeps an eye on the time. You can type instead.
-4. **Read your report**, then retry weak questions as five-minute drills.
+4. **Read your report**, with the quotes it is based on, then retry weak questions as five-minute drills.
+
+Paste a job description to focus on what a role asks for, and watch each resume line improve on the progress page. An account is optional, and you can delete your data at any time.
 
 ## Run it locally
 
@@ -33,6 +35,14 @@ The rule-based fallback is useful for development and a rough practice run. For 
 
 Every variable is described in [.env.example](.env.example).
 
+### Or run everything in Docker
+
+```bash
+SESSION_SECRET=$(openssl rand -hex 32) docker compose --profile app up -d --build
+```
+
+Then open http://localhost:3000. Put `SESSION_SECRET` in `.env` to keep people signed in between restarts.
+
 ## How it fits together
 
 ```
@@ -43,16 +53,20 @@ packages/shared  Zod schemas, live protocol, prompts
 ```
 
 - **Grounding.** Questions from the model are matched back to resume lines, and any that cannot be matched are dropped.
+- **Agents.** Two jobs run as [LangGraph](https://docs.langchain.com/oss/javascript/langgraph/overview) graphs in `apps/api/src/agents`. Setting `LANGSMITH_TRACING` sends resume text to LangSmith, so leave it unset unless you want that.
+  - *Question planner:* draft → ground → critique → redraft what was rejected.
+  - *Reviewers:* one per answer in parallel → summary. Quotes the candidate never said are removed.
 - **Turn-taking.** Code decides the next move (probe, redirect, move on, wrap up) from the answer and the time left. The model only phrases it. If it is slow or fails, a prepared line is used.
 - **Live connection.** The browser fetches a signed 60-second ticket and opens `/live`. Replies stream as text, and speech starts at the first full sentence. Transcripts are saved turn by turn, so a dropped connection or reload can resume.
 - **Sessions** move `CREATED → LIVE → COMPLETED`, or to `FAILED`, with each change guarded in the database.
-- **Accounts.** Visitors are guests identified by a signed cookie. Clearing cookies loses access to past interviews.
+- **Accounts.** Visitors start as guests identified by a signed cookie. Creating an account keeps their work. Emails are not verified and there is no password reset, as both need an email provider.
 
 ## Development
 
 ```bash
 pnpm typecheck
 pnpm test        # API tests need TEST_DATABASE_URL, a separate migrated database
+pnpm test:e2e    # full interviews in Chrome; add E2E_LLM=1 to use a stand-in model
 pnpm build
 pnpm --filter @prepvox/db seed
 ```
