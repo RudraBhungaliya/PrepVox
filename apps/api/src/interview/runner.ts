@@ -138,7 +138,7 @@ export class InterviewRunner {
 
   /** Streams the model's wording, falling back to the prepared line if it fails. */
   private async phrase(move: Move, turnId: string): Promise<string> {
-    if (!this.deps.llm) return move.fallback;
+    if (!this.deps.llm || !move.directive) return move.fallback;
     const { targetRole, difficulty } = this.session.blueprint;
     const prompt = interviewerPrompt({
       candidateName: this.name,

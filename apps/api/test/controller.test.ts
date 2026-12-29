@@ -1,6 +1,6 @@
 import type { QuestionNode, TranscriptTurn } from '@prepvox/shared';
 import { describe, expect, it } from 'vitest';
-import { analyzeAnswer } from '../src/interview/analyze';
+import { analyzeAnswer, intentOf } from '../src/interview/analyze';
 import { decideMove } from '../src/interview/controller';
 import { mintTicket, verifyTicket } from '../src/interview/ticket';
 
@@ -29,6 +29,9 @@ describe('decideMove', () => {
     ['a detailed answer', STRONG, 'PROBE_STRONG'],
     ['an off-topic answer', 'My favourite food is probably pizza although lately I have been enjoying sushi with friends on weekends near the beach.', 'REDIRECT'],
     ['a request to repeat', 'Sorry, could you repeat that?', 'REPEAT'],
+    ['asking what was meant', 'What do you mean by work?', 'CLARIFY'],
+    ['asking for a hint', 'Hmm, can I get a hint please?', 'HINT'],
+    ['needing time', 'Okay, give me a moment to think.', 'WAIT'],
     ['not knowing', "I don't remember, honestly.", 'NEXT_QUESTION'],
     ['asking to stop', 'Please end the interview', 'WRAP_UP'],
   ])('responds to %s', (_name, text, action) => {
@@ -57,6 +60,16 @@ describe('decideMove', () => {
     expect(play(project).map((t) => t.split(' ').at(-1))).toEqual(['One?', 'Two?', 'Three?']);
     expect(play({ ...node('q1'), kind: 'fundamentals' })).toHaveLength(1);
   });
+  it('repeats the follow-up that was asked, not the first question', () => {
+    const turns = [ask('q1'), answer('It was faster.'), ask('q1', 'More detail. Did Node.js set the TTL?'), answer('Say that again?')];
+    expect(move(turns).fallback).toBe('Of course. Did Node.js set the TTL?');
+  });
+  it('does not spend follow-ups on requests, and stops giving hints after two', () => {
+    const turns = [ask('q1'), answer('Can I have a hint?'), ask('q1', 'Hint. Which keys in q1?'), answer('Let me think.'), ask('q1', 'Take your time.'), answer('It was faster.')];
+    expect(move(turns)).toMatchObject({ action: 'PROBE_VAGUE', fallback: expect.stringContaining('How long was the TTL') });
+    turns.push(ask('q1', 'How long was the TTL in q1?'), answer('Another hint?'), ask('q1', 'Hint two?'), answer('Any other hint, please? Another hint?'));
+    expect(move(turns).fallback).toContain('no more hints');
+  });
   it('stops digging when time is short, and wraps up when it is gone', () => {
     expect(move([ask('q1'), answer(STRONG)], 120_000).action).toBe('NEXT_QUESTION');
     expect(move([ask('q1'), answer(STRONG)], 20_000)).toMatchObject({ action: 'WRAP_UP', fallback: expect.stringContaining('Asha') });
@@ -69,6 +82,16 @@ describe('decideMove', () => {
 it('does not mistake a long answer for a command', () => {
   const text = `${STRONG} We decided to skip the queue entirely and move on.`;
   expect(analyzeAnswer(text, nodes[0]!).intent).toBe('answer');
+});
+
+it.each([
+  'It dropped to one second.',
+  'It took just a second to load.',
+  'Let me think. We used Redis with a short TTL.',
+  'Let me clarify, the cache was only for prices.',
+  'We left index hints in the query.',
+])('treats "%s" as an answer', (text) => {
+  expect(intentOf(text)).toBe('answer');
 });
 
 describe('tickets', () => {
