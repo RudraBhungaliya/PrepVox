@@ -1,0 +1,68 @@
+import { z } from 'zod';
+import { Difficulty, QuestionGraph, RoundType } from './blueprint';
+import { ResumeProfile } from './resume';
+import { SessionMode, SessionStatus, TranscriptTurn } from './session';
+
+export const Engine = z.enum(['llm', 'rules']);
+export type Engine = z.infer<typeof Engine>;
+
+export const Capabilities = z.object({
+  llm: z.boolean(),
+  stt: z.enum(['deepgram', 'browser']),
+  tts: z.enum(['deepgram', 'browser']),
+});
+export type Capabilities = z.infer<typeof Capabilities>;
+
+export const ResumeDto = z.object({
+  id: z.string(),
+  fileName: z.string(),
+  profile: ResumeProfile,
+  engine: Engine,
+  createdAt: z.string(),
+});
+export type ResumeDto = z.infer<typeof ResumeDto>;
+
+export const BlueprintDto = z.object({
+  id: z.string(),
+  resumeId: z.string(),
+  targetRole: z.string(),
+  roundType: RoundType,
+  difficulty: Difficulty,
+  durationMin: z.number(),
+  focusAreas: z.array(z.string()),
+  graph: QuestionGraph,
+  engine: Engine,
+  isDrill: z.boolean(),
+  createdAt: z.string(),
+});
+export type BlueprintDto = z.infer<typeof BlueprintDto>;
+
+export const SessionDto = z.object({
+  id: z.string(),
+  blueprint: BlueprintDto,
+  status: SessionStatus,
+  mode: SessionMode,
+  parentSessionId: z.string().nullable(),
+  startedAt: z.string().nullable(),
+  endedAt: z.string().nullable(),
+  durationSec: z.number().nullable(),
+  transcript: z.array(TranscriptTurn),
+  createdAt: z.string(),
+});
+export type SessionDto = z.infer<typeof SessionDto>;
+
+export const SessionSummary = z.object({
+  id: z.string(),
+  targetRole: z.string(),
+  roundType: RoundType,
+  isDrill: z.boolean(),
+  status: SessionStatus,
+  overallScore: z.number().nullable(),
+  createdAt: z.string(),
+});
+export type SessionSummary = z.infer<typeof SessionSummary>;
+
+export const ApiErrorBody = z.object({
+  error: z.object({ code: z.string(), message: z.string() }),
+});
+export type ApiErrorBody = z.infer<typeof ApiErrorBody>;
