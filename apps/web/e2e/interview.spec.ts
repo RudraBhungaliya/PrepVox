@@ -66,6 +66,11 @@ test('typed interview, from resume to report, drill and progress', async ({ page
   await page.getByRole('button', { name: 'Rejoin' }).click();
   await page.getByRole('button', { name: 'Show transcript' }).click();
   await expect(page.getByText(ANSWER)).toBeVisible();
+  await page.getByRole('button', { name: 'Ask for a hint' }).click();
+  await expect(page.getByText('Can I have a hint?')).toBeVisible();
+  await expect(page.getByText('Your turn', { exact: true })).toBeVisible();
+  await typeAnswer(page, 'Give me a moment to think.');
+  await expect(page.getByText('Take your time.').first()).toBeVisible();
   await typeAnswer(page, 'It was faster.');
   await endInterview(page);
 

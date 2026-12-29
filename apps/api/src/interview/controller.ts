@@ -1,8 +1,11 @@
 import type { QuestionNode, TranscriptTurn } from '@prepvox/shared';
-import { analyzeAnswer } from './analyze';
+import { analyzeAnswer, intentOf, isAside } from './analyze';
 
 export type Action =
   | 'REPEAT'
+  | 'CLARIFY'
+  | 'HINT'
+  | 'WAIT'
   | 'REDIRECT'
   | 'PROBE_VAGUE'
   | 'PROBE_BUZZWORD'
@@ -13,7 +16,7 @@ export type Action =
 export type Move = {
   action: Action;
   node: QuestionNode;
-  /** Instruction for the model that phrases the reply. */
+  /** Instruction for the model that phrases the reply. Empty when the prepared line is already right. */
   directive: string;
   /** What to say if there is no model or it is too slow. */
   fallback: string;
@@ -21,6 +24,7 @@ export type Move = {
 
 /** Projects are explored furthest; a fundamentals question is either known or not. */
 const maxFollowUps = ({ kind }: QuestionNode) => (kind === 'project_deep_dive' ? 3 : kind === 'fundamentals' ? 1 : 2);
+const MAX_HINTS = 2;
 const WRAP_UP_MS = 45_000;
 /** Below this much time per remaining question, stop digging and move on. */
 const MIN_MS_PER_QUESTION = 100_000;
@@ -53,7 +57,10 @@ export function decideMove(input: {
   const node = nodes[index]!;
   const next = nodes[index + 1];
   const asked = turns.filter((t) => t.role === 'INTERVIEWER' && t.questionNodeId === node.id).map((t) => t.content);
-  const followUps = Math.max(0, asked.length - 1);
+  const earlier = turns.slice(0, -1).filter((t) => t.role === 'CANDIDATE' && t.questionNodeId === node.id).map((t) => t.content);
+  // Asking for a hint or a repeat does not use up a follow-up.
+  const followUps = earlier.filter((text) => !isAside(text)).length;
+  const lastQuestion = asked.at(-1)?.split(/(?<=[.?!])\s+/).findLast((s) => s.endsWith('?')) ?? node.primaryQuestion;
   const ack = ACKS[turns.length % ACKS.length]!;
 
   const wrapUp = (): Move => ({ action: 'WRAP_UP', node, directive: '', fallback: closingLine(input.candidateName) });
@@ -73,7 +80,25 @@ export function decideMove(input: {
   const analysis = analyzeAnswer(answer, node);
   if (analysis.intent === 'end' || remainingMs < WRAP_UP_MS) return wrapUp();
   if (analysis.intent === 'repeat') {
-    return probe('REPEAT', `They asked you to repeat. Ask your last question again in simpler words: "${asked.at(-1) ?? node.primaryQuestion}"`, `Of course. ${node.primaryQuestion}`);
+    return probe('REPEAT', `They asked you to repeat. Ask your last question again in simpler words: "${lastQuestion}"`, `Of course. ${lastQuestion}`);
+  }
+  if (analysis.intent === 'wait') return probe('WAIT', '', 'Take your time.');
+  if (analysis.intent === 'clarify') {
+    return probe(
+      'CLARIFY',
+      `They asked what you mean: "${answer}". Say what you are after in plain words, without giving the answer away, then ask again: "${lastQuestion}"`,
+      `Sure. I'm asking about ${node.topic}. ${unused(node.followUpTriggers.whenVague) ?? lastQuestion}`,
+    );
+  }
+  if (analysis.intent === 'hint') {
+    if (earlier.filter((text) => intentOf(text) === 'hint').length >= MAX_HINTS) {
+      return probe('HINT', '', 'I have no more hints for this one. What is your best guess? You can also say skip.');
+    }
+    return probe(
+      'HINT',
+      `They asked for a hint on: "${lastQuestion}". Point them to one thing to think about, without stating the answer, then ask them to have a go. A good answer covers: ${node.rubricCriteria.join('; ')}`,
+      `Here's a way in. ${unused(node.followUpTriggers.whenVague) ?? `Start with the simplest part of ${node.topic}. What do you know about it?`}`,
+    );
   }
   if (analysis.intent === 'skip') return advance("That's fine, let's move on.");
   if (followUps >= maxFollowUps(node)) return advance();

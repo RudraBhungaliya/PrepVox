@@ -72,6 +72,12 @@ function Room({ client, session, onEnded }: { client: InterviewClient; session: 
             {question}
           </p>
           {s.mode === 'VOICE' ? <Heard client={client} s={s} /> : <TypeAnswer disabled={s.state !== 'LISTENING' || s.connection !== 'live'} onSend={(text) => client.sendText(text)} />}
+          {s.connection === 'live' && s.state === 'LISTENING' && (
+            <div className="flex flex-wrap justify-center gap-3">
+              <Control onClick={() => client.sendText('Could you repeat the question?')}>Repeat question</Control>
+              <Control onClick={() => client.sendText('Can I have a hint?')}>Ask for a hint</Control>
+            </div>
+          )}
           {s.notice && <p className="border-marker max-w-xl border-l-2 px-4 text-sm">{s.notice}</p>}
           {s.error && (
             <div role="alert" className="border-marker max-w-xl space-y-3 border-l-2 px-4">
@@ -110,7 +116,7 @@ function Lobby({ client, session }: { client: InterviewClient; session: SessionD
         {voice
           ? 'Your browser will ask to use the microphone. Headphones help, and a pause of a couple of seconds sends your answer.'
           : 'Questions appear on screen and you type your answers.'}{' '}
-        You have {session.blueprint.durationMin} minutes{resuming ? ' in total, and the clock is running' : ' from when you join'}.
+        You can ask for a hint, a repeat or a moment to think. You have {session.blueprint.durationMin} minutes{resuming ? ' in total, and the clock is running' : ' from when you join'}.
       </p>
       <div className="mt-8 flex flex-wrap items-center gap-6">
         <button type="button" className="bg-marker text-ink rounded-md px-6 py-3 font-medium hover:brightness-95" onClick={() => void client.join()}>
