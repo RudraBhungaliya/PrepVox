@@ -75,6 +75,11 @@ describe('grounding model output', () => {
     const invented = { ...node, sourceClaim: 'Led a 40-person team at Google' };
     expect(groundNodes([paraphrased, invented], claims).map((n) => n.sourceClaim)).toEqual([claims[0]]);
   });
+  it('never keeps a follow-up that is a note to the interviewer', () => {
+    const followUpTriggers = { whenVague: ['Ask them to name the cached entity', 'Clarify the timeline'], whenStrong: ['Ask why?', 'What did it cost?'] };
+    const [kept] = groundNodes([{ ...node, sourceClaim: claims[0]!, followUpTriggers }], claims);
+    expect(kept!.followUpTriggers).toEqual({ whenVague: [expect.stringMatching(/^Can you walk me.*\?$/)], whenStrong: ['What did it cost?'] });
+  });
   it('uses rules when the model invents everything', async () => {
     const llm = fakeLlm([{ ...node, sourceClaim: 'Won a Nobel prize' }]);
     const result = await generateBlueprint(profile, config, llm, log);
