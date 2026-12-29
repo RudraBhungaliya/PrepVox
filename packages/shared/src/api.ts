@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Difficulty, QuestionGraph, RoundType } from './blueprint';
+import { EvaluationReport } from './evaluation';
 import { ResumeProfile } from './resume';
 import { SessionMode, SessionStatus, TranscriptTurn } from './session';
 
@@ -66,3 +67,11 @@ export const ApiErrorBody = z.object({
   error: z.object({ code: z.string(), message: z.string() }),
 });
 export type ApiErrorBody = z.infer<typeof ApiErrorBody>;
+
+export const ReportState = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('ready'), report: EvaluationReport }),
+  z.object({ state: z.literal('pending') }),
+  /** The interview ended before the candidate said anything. */
+  z.object({ state: z.literal('no_answers') }),
+]);
+export type ReportState = z.infer<typeof ReportState>;

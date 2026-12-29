@@ -22,7 +22,6 @@ export type Deps = {
   llm: Llm | null;
   voice: VoiceProvider | null;
   store: LiveStore;
-  onCompleted?: (sessionId: string) => void;
 };
 
 export async function buildApp(deps: Deps, options: FastifyServerOptions = {}): Promise<FastifyInstance> {
