@@ -1,6 +1,7 @@
 import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
+import websocket from '@fastify/websocket';
 import type { PrismaClient } from '@prepvox/db';
 import { MAX_RESUME_BYTES, type Capabilities } from '@prepvox/shared';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
@@ -8,11 +9,21 @@ import { ZodError } from 'zod';
 import { currentUserId } from './auth';
 import type { Config } from './config';
 import { AppError } from './errors';
+import type { LiveStore } from './interview/store';
 import type { Llm } from './llm';
 import { blueprintRoutes } from './routes/blueprints';
 import { resumeRoutes } from './routes/resumes';
+import { sessionRoutes } from './routes/sessions';
+import type { VoiceProvider } from './voice';
 
-export type Deps = { config: Config; db: PrismaClient; llm: Llm | null };
+export type Deps = {
+  config: Config;
+  db: PrismaClient;
+  llm: Llm | null;
+  voice: VoiceProvider | null;
+  store: LiveStore;
+  onCompleted?: (sessionId: string) => void;
+};
 
 export async function buildApp(deps: Deps, options: FastifyServerOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({ bodyLimit: 512 * 1024, ...options });
@@ -47,6 +58,7 @@ export async function buildApp(deps: Deps, options: FastifyServerOptions = {}): 
     keyGenerator: (request) => currentUserId(request) ?? request.ip,
   });
   await app.register(multipart, { limits: { fileSize: MAX_RESUME_BYTES, files: 1, fields: 5 } });
+  await app.register(websocket, { options: { maxPayload: 64 * 1024 } });
 
   app.get('/health', async () => {
     await deps.db.$queryRaw`SELECT 1`;
@@ -54,10 +66,11 @@ export async function buildApp(deps: Deps, options: FastifyServerOptions = {}): 
   });
   app.get('/capabilities', async (): Promise<Capabilities> => ({
     llm: deps.llm !== null,
-    stt: 'browser',
-    tts: 'browser',
+    stt: deps.voice ? 'deepgram' : 'browser',
+    tts: deps.voice ? 'deepgram' : 'browser',
   }));
   await resumeRoutes(app, deps);
   await blueprintRoutes(app, deps);
+  await sessionRoutes(app, deps);
   return app;
 }

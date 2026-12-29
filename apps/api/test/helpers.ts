@@ -2,6 +2,7 @@ import { createDb } from '@prepvox/db';
 import type { ResumeDto } from '@prepvox/shared';
 import { buildApp, type Deps } from '../src/app';
 import { loadConfig } from '../src/config';
+import { createMemoryStore } from '../src/interview/store';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('Set TEST_DATABASE_URL to a migrated Postgres database to run the API tests.');
@@ -9,7 +10,7 @@ if (!url) throw new Error('Set TEST_DATABASE_URL to a migrated Postgres database
 export async function testApp(overrides: Partial<Deps> = {}) {
   const config = loadConfig({ DATABASE_URL: url, NODE_ENV: 'test' });
   const db = createDb(url!);
-  const app = await buildApp({ config, db, llm: null, ...overrides });
+  const app = await buildApp({ config, db, llm: null, voice: null, store: createMemoryStore(), ...overrides });
   app.addHook('onClose', () => db.$disconnect());
   return { app, db };
 }

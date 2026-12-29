@@ -1,0 +1,67 @@
+import type { QuestionNode, TranscriptTurn } from '@prepvox/shared';
+import { describe, expect, it } from 'vitest';
+import { analyzeAnswer } from '../src/interview/analyze';
+import { decideMove } from '../src/interview/controller';
+import { mintTicket, verifyTicket } from '../src/interview/ticket';
+
+const node = (id: string): QuestionNode => ({
+  id,
+  topic: 'Caching',
+  kind: 'technical',
+  sourceClaim: 'Cut checkout latency by adding a Redis cache',
+  primaryQuestion: `How did the Redis cache work in ${id}?`,
+  followUpTriggers: { whenVague: [`Which keys in ${id}?`, `How long was the TTL in ${id}?`], whenStrong: [`What about a stampede in ${id}?`] },
+  rubricCriteria: ['Explains invalidation', 'Names a trade-off'],
+});
+const nodes = [node('q1'), node('q2')];
+const STRONG =
+  'We chose a read-through Redis cache instead of materialized views because writes were rare and the checkout page was read constantly. We measured p95 at 900 ms before and 210 ms after. The trade-off was staleness, so we deleted the key on every price update, and if Redis failed we fell back to Postgres with a 50 ms timeout.';
+
+type Turn = Pick<TranscriptTurn, 'role' | 'content' | 'questionNodeId'>;
+const ask = (id: string, content = `How did the Redis cache work in ${id}?`): Turn => ({ role: 'INTERVIEWER', content, questionNodeId: id });
+const answer = (content: string, id = 'q1'): Turn => ({ role: 'CANDIDATE', content, questionNodeId: id });
+const move = (turns: Turn[], remainingMs = 600_000) => decideMove({ nodes, turns, remainingMs, candidateName: 'Asha Rao' });
+
+describe('decideMove', () => {
+  it.each([
+    ['a thin answer', 'We used Redis and it was faster.', 'PROBE_VAGUE'],
+    ['an unexplained buzzword', 'We made the whole thing scalable and it worked really well for everyone in the company, so checkout was much nicer.', 'PROBE_BUZZWORD'],
+    ['a detailed answer', STRONG, 'PROBE_STRONG'],
+    ['an off-topic answer', 'My favourite food is probably pizza although lately I have been enjoying sushi with friends on weekends near the beach.', 'REDIRECT'],
+    ['a request to repeat', 'Sorry, could you repeat that?', 'REPEAT'],
+    ['not knowing', "I don't remember, honestly.", 'NEXT_QUESTION'],
+    ['asking to stop', 'Please end the interview', 'WRAP_UP'],
+  ])('responds to %s', (_name, text, action) => {
+    expect(move([ask('q1'), answer(text)]).action).toBe(action);
+  });
+
+  it('does not repeat a follow-up, then moves on after two', () => {
+    const turns = [ask('q1'), answer('It was faster.'), ask('q1', 'More detail. Which keys in q1?'), answer('Some keys.')];
+    expect(move(turns).fallback).toContain('How long was the TTL');
+    turns.push(ask('q1', 'How long was the TTL in q1?'), answer('Not long.'));
+    expect(move(turns)).toMatchObject({ action: 'NEXT_QUESTION', node: { id: 'q2' } });
+  });
+  it('stops digging when time is short, and wraps up when it is gone', () => {
+    expect(move([ask('q1'), answer(STRONG)], 120_000).action).toBe('NEXT_QUESTION');
+    expect(move([ask('q1'), answer(STRONG)], 20_000)).toMatchObject({ action: 'WRAP_UP', fallback: expect.stringContaining('Asha') });
+  });
+  it('wraps up after the last question', () => {
+    expect(move([ask('q2'), answer('skip this one', 'q2')]).action).toBe('WRAP_UP');
+  });
+});
+
+it('does not mistake a long answer for a command', () => {
+  const text = `${STRONG} We decided to skip the queue entirely and move on.`;
+  expect(analyzeAnswer(text, nodes[0]!).intent).toBe('answer');
+});
+
+describe('tickets', () => {
+  it('accepts a fresh ticket only, for its own session', () => {
+    const ticket = mintTicket('abc', 'secret', 1000);
+    expect(verifyTicket(ticket, 'secret', 2000)).toBe('abc');
+    expect(verifyTicket(ticket, 'secret', 62_000)).toBeNull();
+    expect(verifyTicket(ticket, 'other', 2000)).toBeNull();
+    expect(verifyTicket(ticket.replace('abc', 'abd'), 'secret', 2000)).toBeNull();
+    expect(verifyTicket('', 'secret')).toBeNull();
+  });
+});

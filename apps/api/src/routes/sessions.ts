@@ -1,0 +1,183 @@
+import { Readable } from 'node:stream';
+import type { Prisma } from '@prepvox/db';
+import { ClientMessage, SessionMode, type ServerMessage, type SessionDto, type SessionSummary } from '@prepvox/shared';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type { Deps } from '../app';
+import { currentUserId, requireUserId } from '../auth';
+import { AppError, notFound } from '../errors';
+import { completeSession, isOverdue, toTurn } from '../interview/lifecycle';
+import { InterviewRunner } from '../interview/runner';
+import { mintTicket, verifyTicket } from '../interview/ticket';
+import { toBlueprintDto } from './blueprints';
+import { IdParams } from './resumes';
+
+const include = {
+  blueprint: true,
+  turns: { orderBy: { timestampMs: 'asc' } },
+} satisfies Prisma.InterviewSessionInclude;
+type SessionWithTurns = Prisma.InterviewSessionGetPayload<{ include: typeof include }>;
+
+/** The closing line is spoken just after the session completes. */
+const SPEAK_AFTER_END_MS = 60_000;
+
+export function toSessionDto(row: SessionWithTurns): SessionDto {
+  return {
+    id: row.id,
+    blueprint: toBlueprintDto(row.blueprint),
+    status: row.status,
+    mode: row.mode,
+    parentSessionId: row.parentSessionId,
+    startedAt: row.startedAt?.toISOString() ?? null,
+    endedAt: row.endedAt?.toISOString() ?? null,
+    durationSec: row.durationSec,
+    transcript: row.turns.map(toTurn),
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export async function sessionRoutes(app: FastifyInstance, deps: Deps) {
+  const { db, config, voice, store, llm } = deps;
+  const onCompleted = deps.onCompleted ?? (() => {});
+
+  async function owned(request: FastifyRequest): Promise<SessionWithTurns> {
+    const { id } = IdParams.parse(request.params);
+    const where = { id, blueprint: { resume: { userId: requireUserId(request) } } };
+    const row = await db.interviewSession.findFirst({ where, include });
+    if (!row) throw notFound('Interview');
+    if (!isOverdue(row)) return row;
+    if (await completeSession(db, row)) onCompleted(row.id);
+    return db.interviewSession.findUniqueOrThrow({ where: { id }, include });
+  }
+
+  app.post('/blueprints/:id/sessions', async (request, reply) => {
+    const { id } = IdParams.parse(request.params);
+    const { mode } = z.object({ mode: SessionMode.default('VOICE') }).parse(request.body ?? {});
+    const blueprint = await db.interviewBlueprint.findFirst({
+      where: { id, resume: { userId: requireUserId(request) } },
+      select: { id: true },
+    });
+    if (!blueprint) throw notFound('Blueprint');
+    const row = await db.interviewSession.create({ data: { blueprintId: id, mode }, include });
+    return reply.code(201).send(toSessionDto(row));
+  });
+
+  app.get('/sessions', async (request): Promise<SessionSummary[]> => {
+    const userId = currentUserId(request);
+    if (!userId) return [];
+    const rows = await db.interviewSession.findMany({
+      where: { blueprint: { resume: { userId } } },
+      include: { blueprint: true, report: { select: { overallScore: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      targetRole: row.blueprint.targetRole,
+      roundType: row.blueprint.roundType,
+      isDrill: row.blueprint.isDrill,
+      status: isOverdue(row) ? 'COMPLETED' : row.status,
+      overallScore: row.report?.overallScore ?? null,
+      createdAt: row.createdAt.toISOString(),
+    }));
+  });
+
+  app.get('/sessions/:id', async (request) => toSessionDto(await owned(request)));
+
+  app.post('/sessions/:id/ticket', async (request) => {
+    const session = await owned(request);
+    if (session.status !== 'CREATED' && session.status !== 'LIVE') {
+      throw new AppError(409, 'SESSION_OVER', 'This interview has already ended.');
+    }
+    return { ticket: mintTicket(session.id, config.SESSION_SECRET) };
+  });
+
+  /** Ends the interview even if the live connection is gone. */
+  app.post('/sessions/:id/end', async (request) => {
+    const session = await owned(request);
+    if (session.status === 'CREATED') throw new AppError(409, 'NOT_STARTED', 'This interview has not started yet.');
+    if (await completeSession(db, session)) {
+      await store.delete(session.id);
+      onCompleted(session.id);
+    }
+    return toSessionDto(await owned(request));
+  });
+
+  /** Voice calls cost money, so they only work around an interview in progress. */
+  async function requireVoice(request: FastifyRequest) {
+    const { status, endedAt } = await owned(request);
+    const justEnded = endedAt !== null && Date.now() - endedAt.getTime() < SPEAK_AFTER_END_MS;
+    if (status !== 'CREATED' && status !== 'LIVE' && !justEnded) {
+      throw new AppError(409, 'SESSION_OVER', 'This interview has already ended.');
+    }
+    if (!voice) throw new AppError(404, 'VOICE_NOT_CONFIGURED', 'No hosted voice service is configured.');
+    return voice;
+  }
+
+  app.post('/sessions/:id/voice/token', async (request) => (await requireVoice(request)).mintSttToken());
+
+  app.post('/sessions/:id/voice/speak', async (request, reply) => {
+    const { text } = z.object({ text: z.string().trim().min(1).max(1000) }).parse(request.body);
+    const { audio, contentType } = await (await requireVoice(request)).speak(text);
+    return reply.type(contentType).send(Readable.fromWeb(audio as Parameters<typeof Readable.fromWeb>[0]));
+  });
+
+  const connections = new Map<string, () => void>();
+
+  app.get('/live', { websocket: true }, async (socket, request) => {
+    const send = (message: ServerMessage) => {
+      if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
+    };
+    const reject = (message: string) => {
+      send({ type: 'error', message, recoverable: false });
+      socket.close(1008);
+    };
+    // Attach before awaiting anything, so early messages are not lost.
+    let runner: InterviewRunner | null = null;
+    const early: ClientMessage[] = [];
+    socket.on('message', (raw: Buffer) => {
+      let message: ClientMessage;
+      try {
+        message = ClientMessage.parse(JSON.parse(raw.toString()));
+      } catch {
+        return send({ type: 'error', message: 'That message could not be read.', recoverable: true });
+      }
+      if (runner) runner.handle(message);
+      else if (early.length < 10) early.push(message);
+    });
+
+    const { origin } = request.headers;
+    if (origin && origin !== config.WEB_ORIGIN) return reject('This page is not allowed to connect.');
+    const { ticket } = z.object({ ticket: z.string().max(300).catch('') }).parse(request.query);
+    const sessionId = verifyTicket(ticket, config.SESSION_SECRET);
+    if (!sessionId) return reject('This link has expired. Reload the page.');
+
+    // Opening the interview in a second tab takes it over from the first.
+    connections.get(sessionId)?.();
+    const takeOver = () => {
+      runner?.dispose();
+      reject('This interview is now open in another tab.');
+    };
+    connections.set(sessionId, takeOver);
+
+    let alive = true;
+    socket.on('pong', () => (alive = true));
+    const heartbeat = setInterval(() => {
+      if (!alive) return socket.terminate();
+      alive = false;
+      socket.ping();
+    }, 25_000);
+    socket.on('close', () => {
+      clearInterval(heartbeat);
+      runner?.dispose();
+      if (connections.get(sessionId) === takeOver) connections.delete(sessionId);
+    });
+
+    const opened = await InterviewRunner.open({ db, llm, store, log: request.log, onCompleted }, sessionId, send);
+    if (!opened) return reject('This interview has already ended.');
+    if (socket.readyState !== socket.OPEN) return;
+    runner = opened;
+    runner.start();
+    for (const message of early) runner.handle(message);
+  });
+}

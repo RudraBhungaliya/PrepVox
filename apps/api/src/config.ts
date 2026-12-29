@@ -19,6 +19,9 @@ const Env = z
     LLM_MODEL: withDefault('gemini-3.8-flash'),
     LLM_LIVE_MODEL: withDefault('gemini-3.5-flash-lite'),
     LLM_REASONING_EFFORT: optional,
+    DEEPGRAM_API_KEY: optional,
+    DEEPGRAM_TTS_MODEL: withDefault('aura-2-thalia-en'),
+    REDIS_URL: optional,
   })
   .refine((e) => e.NODE_ENV !== 'production' || e.SESSION_SECRET !== DEV_SECRET, {
     message: 'Set SESSION_SECRET to a random string of at least 32 characters in production.',

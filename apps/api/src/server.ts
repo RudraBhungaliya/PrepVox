@@ -1,11 +1,20 @@
 import { createDb } from '@prepvox/db';
 import { buildApp } from './app';
 import { loadConfig } from './config';
+import { createMemoryStore, createRedisStore } from './interview/store';
 import { createLlm } from './llm';
+import { createDeepgram } from './voice';
 
 const config = loadConfig();
 const db = createDb(config.DATABASE_URL);
-const app = await buildApp({ config, db, llm: createLlm(config) }, { logger: true });
+const store = config.REDIS_URL
+  ? createRedisStore(config.REDIS_URL, (err) => console.error('Redis error:', err.message))
+  : createMemoryStore();
+const app = await buildApp(
+  { config, db, store, llm: createLlm(config), voice: createDeepgram(config) },
+  // The socket URL carries a ticket, so leave query strings out of the logs.
+  { logger: { serializers: { req: (req) => ({ method: req.method, url: req.url?.split('?')[0] }) } } },
+);
 
 let closing = false;
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
@@ -13,6 +22,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     if (closing) return;
     closing = true;
     await app.close();
+    await store.close();
     await db.$disconnect();
     process.exit(0);
   });
