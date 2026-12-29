@@ -5,8 +5,11 @@ import {
   QuestionGraph,
   blueprintPrompt,
   critiquePrompt,
+  planKinds,
+  skillLines,
   type BlueprintConfig,
   type JobMatch,
+  type QuestionKind,
   type QuestionNode,
   type ResumeProfile,
 } from '@prepvox/shared';
@@ -42,13 +45,15 @@ export async function planQuestions(
   log: Pick<FastifyBaseLogger, 'warn'>,
 ): Promise<QuestionNode[]> {
   const target = QUESTION_COUNT[config.durationMin];
+  const skills = skillLines(profile);
+  const kinds = planKinds(config.roundType, config.durationMin);
   const deadline = Date.now() + BUDGET_MS;
   const timeLeft = () => Math.max(1000, deadline - Date.now());
 
   const graph = new StateGraph(State)
     .addNode('draft', async ({ accepted, problems, drafts }) => {
       const redraft = drafts > 0
-        ? { count: target - accepted.length, covered: accepted.map((n) => n.sourceClaim), problems: problems.slice(-12) }
+        ? { count: target - accepted.length, kinds: missingKinds(kinds, accepted), covered: accepted.map((n) => `${n.sourceClaim} (${n.primaryQuestion})`), problems: problems.slice(-12) }
         : undefined;
       try {
         const draft = await llm.generate({
@@ -68,7 +73,7 @@ export async function planQuestions(
       const problems: string[] = [];
       const kept: QuestionNode[] = [];
       for (const candidate of candidates) {
-        const [node] = groundNodes([candidate], claims);
+        const [node] = groundNodes([candidate], claims, skills);
         if (!node) problems.push(`No resume line matches "${candidate.sourceClaim.slice(0, 120)}".`);
         else if ([...accepted, ...kept].some((n) => sameQuestion(n, node))) problems.push(`Repeats "${node.primaryQuestion.slice(0, 120)}".`);
         else kept.push(node);
@@ -111,4 +116,15 @@ export async function planQuestions(
 }
 
 const sameQuestion = (a: QuestionNode, b: QuestionNode) =>
-  a.primaryQuestion.toLowerCase() === b.primaryQuestion.toLowerCase() || (a.sourceClaim === b.sourceClaim && a.kind === b.kind);
+  a.primaryQuestion.toLowerCase() === b.primaryQuestion.toLowerCase() || (a.sourceClaim === b.sourceClaim && a.kind === b.kind && (a.kind !== 'fundamentals' || a.topic.toLowerCase() === b.topic.toLowerCase()));
+
+/** The kinds still to be filled, in plan order. */
+function missingKinds(plan: QuestionKind[], accepted: QuestionNode[]): QuestionKind[] {
+  const have = accepted.map((n) => n.kind);
+  return plan.filter((kind) => {
+    const at = have.indexOf(kind);
+    if (at === -1) return true;
+    have.splice(at, 1);
+    return false;
+  });
+}

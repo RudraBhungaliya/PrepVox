@@ -4,9 +4,9 @@ import type { QuestionNode } from '@prepvox/shared';
  * Replaces each sourceClaim with the exact resume line it came from, and drops any question
  * whose claim cannot be matched to the resume.
  */
-export function groundNodes(nodes: QuestionNode[], claims: string[]): QuestionNode[] {
+export function groundNodes(nodes: QuestionNode[], claims: string[], skills: string[] = []): QuestionNode[] {
   return nodes.flatMap((node) => {
-    const match = closestClaim(node.sourceClaim, claims);
+    const match = closestClaim(node.sourceClaim, node.kind === 'fundamentals' ? [...claims, ...skills] : claims);
     return match ? [{ ...node, sourceClaim: match }] : [];
   });
 }

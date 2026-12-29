@@ -9,8 +9,10 @@ export function trackClaims(sessions: ScoredSession[]): ClaimProgress[] {
     for (const { questionNodeId, score } of feedback) {
       const node = nodes.find((n) => n.id === questionNodeId);
       if (!node) continue;
-      const scores = [...(claims.get(node.sourceClaim)?.scores ?? []), score];
-      claims.set(node.sourceClaim, { claim: node.sourceClaim, topic: node.topic, scores, sessionId, questionNodeId });
+      // Many fundamentals questions share one skills line, so they are told apart by topic.
+      const key = node.kind === 'fundamentals' ? node.topic : node.sourceClaim;
+      const scores = [...(claims.get(key)?.scores ?? []), score];
+      claims.set(key, { claim: node.sourceClaim, topic: node.topic, scores, sessionId, questionNodeId });
     }
   }
   return [...claims.values()].sort((a, b) => a.scores.at(-1)! - b.scores.at(-1)!);

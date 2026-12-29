@@ -104,6 +104,11 @@ export function listClaims(profile: ResumeProfile): ResumeClaim[] {
   return claims;
 }
 
+/** Each skill group as a line, such as "Languages: Go, Python", so questions about skills have a source. */
+export function skillLines(profile: ResumeProfile): string[] {
+  return profile.skills.filter((g) => g.items.length).map((g) => `${g.category}: ${g.items.map((i) => i.name).join(', ')}`.slice(0, 600));
+}
+
 /** Whole-term, case-insensitive match that copes with names such as C++, Node.js and .NET. */
 export function mentions(text: string, term: string): boolean {
   if (!term.trim()) return false;

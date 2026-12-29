@@ -2,12 +2,13 @@ import {
   DIFFICULTY_LABELS,
   QUESTION_COUNT,
   ROUND_LABELS,
+  planKinds,
   type BlueprintConfig,
   type Difficulty,
+  type QuestionKind,
   type QuestionNode,
-  type RoundType,
 } from './blueprint';
-import { listClaims, type ResumeProfile } from './resume';
+import { listClaims, skillLines, type ResumeProfile } from './resume';
 import type { JobMatch } from './job';
 import type { TranscriptTurn } from './session';
 
@@ -38,15 +39,14 @@ export function resumeExtractionPrompt(rawText: string): Prompt {
   };
 }
 
-const ROUND_GUIDANCE: Record<RoundType, string> = {
-  TECHNICAL_DEEP_DIVE:
-    'Mostly "technical" questions on how things work, why they were chosen and how they fail.',
-  PROJECT_EXPERIENCE:
-    'Mostly "experience" questions on ownership, decisions, and how claimed results were measured.',
-  BEHAVIORAL_SYSTEM_DESIGN:
-    'Alternate "behavioral" questions with "system_design" questions that extend a system the candidate built.',
-  MIXED: 'A balance of "experience", "technical", "behavioral" and "system_design" questions.',
-};
+const KIND_GUIDANCE = [
+  '- project_deep_dive: open up one named project from the inside: its architecture, the hardest part, a decision they would change. Give three whenStrong follow-ups that each go a level deeper.',
+  '- fundamentals: one textbook concept behind a technology on the resume, such as how an index works or what a closure is. It must have a clearly right or wrong answer, and must not ask about their project. topic is the technology and "fundamentals", such as "Redis fundamentals". rubricCriteria state the facts a correct answer contains.',
+  '- technical: why a technology was chosen, how it works there and how it fails.',
+  '- experience: ownership, decisions, and how a claimed result was measured.',
+  '- behavioral: one specific situation from that work.',
+  '- system_design: extend or scale something the candidate built.',
+].join('\n');
 
 const DIFFICULTY_GUIDANCE: Record<Difficulty, string> = {
   NEW_GRAD: 'Probe fundamentals and personal contribution. Do not expect large-scale production experience.',
@@ -65,9 +65,10 @@ export function jobSkillsPrompt(jobDescription: string): Prompt {
   };
 }
 
-export type Redraft = { count: number; covered: string[]; problems: string[] };
+export type Redraft = { count: number; kinds: QuestionKind[]; covered: string[]; problems: string[] };
 
 export function blueprintPrompt(profile: ResumeProfile, config: BlueprintConfig, job: JobMatch | null, redraft?: Redraft): Prompt {
+  const kinds = redraft?.kinds ?? planKinds(config.roundType, config.durationMin);
   const claims = listClaims(profile)
     .map((c, i) => `${i + 1}. [${c.context}] ${c.text}`)
     .join('\n');
@@ -76,19 +77,20 @@ export function blueprintPrompt(profile: ResumeProfile, config: BlueprintConfig,
       'You design interview question plans grounded in one candidate’s resume.',
       DATA_RULE,
       `Write exactly ${redraft?.count ?? QUESTION_COUNT[config.durationMin]} questions for a ${config.durationMin}-minute "${ROUND_LABELS[config.roundType]}" round for a ${DIFFICULTY_LABELS[config.difficulty]} ${config.targetRole}.`,
-      ROUND_GUIDANCE[config.roundType],
+      `Use these kinds, in this order: ${kinds.join(', ')}.`,
+      KIND_GUIDANCE,
       DIFFICULTY_GUIDANCE[config.difficulty],
       'Rules:',
-      '- sourceClaim must be one numbered claim copied character for character, without its number or [context].',
-      '- Use a different claim for each question while claims remain.',
-      '- primaryQuestion names the actual project, technology or number. One question, under 45 words, easy to say aloud.',
+      '- sourceClaim must be one numbered claim copied character for character, without its number or [context]. For fundamentals only, it may instead be one whole line of the skills data.',
+      '- Use a different claim for each question while claims remain, and a different technology for each fundamentals question.',
+      '- primaryQuestion names the actual project, technology or number (for fundamentals, the technology). One question, under 45 words, easy to say aloud.',
       '- whenVague: follow-ups that pin down a missing specific. whenStrong: follow-ups that raise the difficulty.',
       '- rubricCriteria: observable things a good answer contains, specific to this question.',
-      '- ids are q1, q2, and so on. Order from easiest to hardest.',
+      '- ids are q1, q2, and so on.',
     ].join('\n'),
     user: [
       data('claims', claims),
-      data('skills', profile.skills.map((g) => `${g.category}: ${g.items.map((i) => i.name).join(', ')}`).join('\n')),
+      data('skills', skillLines(profile).join('\n')),
       data('focus_areas', profile.focusAreas.join(', ')),
       ...(job ? [data('job_wants_and_resume_shows', job.matched.join(', ')), 'Prefer claims that show what the job wants.'] : []),
       ...(redraft
@@ -107,7 +109,7 @@ export function critiquePrompt(config: BlueprintConfig, nodes: QuestionNode[]): 
       `You are the second reader of an interview plan for a ${DIFFICULTY_LABELS[config.difficulty]} ${config.targetRole}.`,
       DATA_RULE,
       'Return one verdict per question, by id. Set keep to false only for a real defect:',
-      '- it could be asked of anyone, without reading this resume line;',
+      '- it could be asked of anyone, without reading this resume line (this is fine for fundamentals, which only need to be about a listed technology);',
       '- it assumes facts the resume line does not state;',
       '- it asks several things at once, or cannot be understood by ear;',
       '- it is far too easy or too hard for the level;',
@@ -159,7 +161,8 @@ export function answerReviewPrompt(meta: ReviewMeta, node: QuestionNode, exchang
       'Scores run from 0 to 100, where 50 is a borderline answer and 80 would clearly pass.',
       '- technicalDepth: correctness, trade-offs, failure modes.',
       '- clarity: structure (situation, task, action, result) and directness.',
-      '- resumeConsistency: whether the answer backed up the resume line, including how its numbers were measured.',
+      '- resumeConsistency: whether the answer backed up the resume line, including how its numbers were measured. For a fundamentals question, whether they know the technology as well as listing it implies.',
+      '- For a fundamentals question, technicalDepth is mainly correctness: say plainly what was wrong, and make strongerAnswer explain the concept.',
       'Rules:',
       '- quotes: one to three short phrases copied word for word from the CANDIDATE that your judgement rests on.',
       '- Base every remark on what was actually said. Never invent an answer.',
@@ -168,6 +171,7 @@ export function answerReviewPrompt(meta: ReviewMeta, node: QuestionNode, exchang
       '- Address the candidate as "you".',
     ].join('\n'),
     user: [
+      `Question kind: ${node.kind}`,
       data('resume_line', node.sourceClaim),
       data('question', node.primaryQuestion),
       data('rubric', node.rubricCriteria.join('\n')),

@@ -56,6 +56,7 @@ packages/shared  Zod schemas, live protocol, prompts
 - **Agents.** Two jobs run as [LangGraph](https://docs.langchain.com/oss/javascript/langgraph/overview) graphs in `apps/api/src/agents`. Setting `LANGSMITH_TRACING` sends resume text to LangSmith, so leave it unset unless you want that.
   - *Question planner:* draft → ground → critique → redraft what was rejected.
   - *Reviewers:* one per answer in parallel → summary. Quotes the candidate never said are removed.
+- **What gets asked.** Each round follows a plan: every project in depth (up to three follow-ups, each a level further in), fundamentals of the technologies on the resume, then experience, behavioral and design questions. Without a model, fundamentals come from a question bank in `apps/api/src/blueprint/fundamentals.ts`.
 - **Turn-taking.** Code decides the next move (probe, redirect, move on, wrap up) from the answer and the time left. The model only phrases it. If it is slow or fails, a prepared line is used.
 - **Live connection.** The browser fetches a signed 60-second ticket and opens `/live`. Replies stream as text, and speech starts at the first full sentence. Transcripts are saved turn by turn, so a dropped connection or reload can resume.
 - **Sessions** move `CREATED → LIVE → COMPLETED`, or to `FAILED`, with each change guarded in the database.
