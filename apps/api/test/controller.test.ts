@@ -41,6 +41,22 @@ describe('decideMove', () => {
     turns.push(ask('q1', 'How long was the TTL in q1?'), answer('Not long.'));
     expect(move(turns)).toMatchObject({ action: 'NEXT_QUESTION', node: { id: 'q2' } });
   });
+  it('goes three levels into a project, but asks one follow-up on fundamentals', () => {
+    const project: QuestionNode = { ...node('q1'), kind: 'project_deep_dive', followUpTriggers: { whenVague: ['V?'], whenStrong: ['One?', 'Two?', 'Three?', 'Four?'] } };
+    const play = (first: QuestionNode) => {
+      const turns = [ask('q1'), answer(STRONG)];
+      const said: string[] = [];
+      for (let i = 0; i < 6; i++) {
+        const next = decideMove({ nodes: [first, node('q2')], turns, remainingMs: 1_200_000, candidateName: '' });
+        if (next.action === 'NEXT_QUESTION') return said;
+        said.push(next.fallback);
+        turns.push(ask('q1', next.fallback), answer(STRONG));
+      }
+      return said;
+    };
+    expect(play(project).map((t) => t.split(' ').at(-1))).toEqual(['One?', 'Two?', 'Three?']);
+    expect(play({ ...node('q1'), kind: 'fundamentals' })).toHaveLength(1);
+  });
   it('stops digging when time is short, and wraps up when it is gone', () => {
     expect(move([ask('q1'), answer(STRONG)], 120_000).action).toBe('NEXT_QUESTION');
     expect(move([ask('q1'), answer(STRONG)], 20_000)).toMatchObject({ action: 'WRAP_UP', fallback: expect.stringContaining('Asha') });

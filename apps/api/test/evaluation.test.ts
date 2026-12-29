@@ -45,6 +45,18 @@ describe('rule-based evaluation', () => {
     expect(resumeConsistencyScore).toBeLessThan(40);
     expect(perQuestionFeedback[0]!.missing[0]).toMatch(/did not mention/);
   });
+  it('scores fundamentals on the facts the answer covers', () => {
+    const basics: QuestionNode = {
+      ...node('q1'), kind: 'fundamentals', topic: 'React fundamentals', sourceClaim: 'Frontend: React',
+      rubricCriteria: ['State changes, parent renders and context changes trigger a render', 'Rendering is separate from changing the DOM'],
+    };
+    const score = (text: string) => evaluateWithRules(groupAnswers([basics], [said('q1', text)])).perQuestionFeedback[0]!;
+    const right = score('A component renders again when its state changes, when the parent renders, or when a context it reads changes. Rendering only computes the output, and React then changes the DOM separately if something is different.');
+    const wrong = score('React is a very popular library made by Facebook and I have used it in many of my projects because it is fast and easy to learn.');
+    expect(right.score).toBeGreaterThanOrEqual(70);
+    expect(wrong.score).toBeLessThan(45);
+    expect(wrong.missing).toHaveLength(2);
+  });
   it('suggests drills for weak answers only', () => {
     expect(pickDrills(draft.perQuestionFeedback, nodes)).toEqual([expect.objectContaining({ questionNodeId: 'q2', topic: 'Topic q2' })]);
   });

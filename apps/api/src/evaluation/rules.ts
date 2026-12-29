@@ -92,6 +92,7 @@ export function scoreAnswer({ node, answer }: Answered): Scored {
   const consistency = covered === 0 ? clamp(10 + substance * 20) : clamp(
     15 + substance * (15 + Math.min(1, covered * 2) * 25 + cap(has.ownership, 2) * 8 + (claimHasMetric ? cap(has.measure, 2) * 10 + (has.number ? 8 : 0) : 20)),
   );
+  if (node.kind === 'fundamentals') return scoreFundamentals(node, answer, clarity);
   const score = clamp(depth * 0.45 + consistency * 0.3 + clarity * 0.25);
 
   const wentWell = [
@@ -123,6 +124,37 @@ export function scoreAnswer({ node, answer }: Answered): Scored {
       wentWell: wentWell.slice(0, 4),
       missing: missing.slice(0, 4),
       strongerAnswer: outline(node),
+    },
+  };
+}
+
+/** Checks which expected facts the answer touches on. It cannot tell whether they were explained correctly. */
+function scoreFundamentals(node: QuestionNode, answer: string, clarity: number): Scored {
+  const stems = (text: string) => new Set((text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []).map((w) => w.slice(0, 5)));
+  const said = stems(answer);
+  const share = (criterion: string) => {
+    const wanted = [...stems(criterion)];
+    return wanted.length ? wanted.filter((w) => said.has(w)).length / wanted.length : 0;
+  };
+  const covered = node.rubricCriteria.filter((c) => share(c) >= 0.3);
+  const missed = node.rubricCriteria.filter((c) => !covered.includes(c));
+  const words = wordsOf(answer);
+  const depth = clamp(10 + (covered.length / node.rubricCriteria.length) * 65 * Math.min(1, words / 25) + Math.min(words / 60, 1) * 15);
+  return {
+    depth,
+    clarity,
+    consistency: depth,
+    feedback: {
+      questionNodeId: node.id,
+      score: clamp(depth * 0.75 + clarity * 0.25),
+      answerSummary: summarize(answer),
+      quotes: [],
+      wentWell: covered.map((c) => `You touched on a key point: ${c}.`),
+      missing: missed.map((c) => `We did not hear this: ${c}.`),
+      strongerAnswer: [
+        ...node.rubricCriteria.map((c) => `Cover this point: ${c}.`),
+        'Give a small example of it, ideally from something you built.',
+      ].slice(0, 6),
     },
   };
 }

@@ -39,11 +39,7 @@ export async function generateBlueprint(
       log.warn({ kept: planned.length }, 'the planner produced too few usable questions; using rules');
     }
   }
-  if (nodes.length < target) {
-    const asked = new Set(nodes.map((n) => n.sourceClaim));
-    const extra = buildGraphWithRules(profile, config, job).filter((n) => !asked.has(n.sourceClaim));
-    nodes = [...nodes, ...extra];
-  }
+  nodes = nodes.length ? fillPlan(nodes, buildGraphWithRules(profile, config, job)) : buildGraphWithRules(profile, config, job);
   nodes = nodes.slice(0, target);
   // Longer rounds end on the biggest gap between the job and the resume.
   const gap = job?.missing[0];
@@ -52,4 +48,24 @@ export async function generateBlueprint(
   nodes = nodes.map((n, i) => ({ ...n, id: `q${i + 1}` }));
   const graph = QuestionGraph.parse({ nodes });
   return { graph, engine, job, focusAreas: [...new Set(nodes.map((n) => n.topic))].slice(0, 8) };
+}
+
+/**
+ * Lines the model's questions up with the round's plan. A slot the model left empty gets the
+ * rule-based question for it, so fundamentals and project questions are never skipped.
+ */
+function fillPlan(written: QuestionNode[], prepared: QuestionNode[]): QuestionNode[] {
+  const spare = [...written];
+  const slots = prepared.map((fallback) => {
+    const at = spare.findIndex((n) => n.kind === fallback.kind);
+    return at === -1 ? { fallback } : { node: spare.splice(at, 1)[0]! };
+  });
+  const mustHave = new Set<string>(['fundamentals', 'project_deep_dive']);
+  const covered = new Set(slots.flatMap((s) => (s.node ? [s.node.kind] : [])));
+  return slots.map(({ node, fallback }) => {
+    if (node) return node;
+    const essential = mustHave.has(fallback.kind) && !covered.has(fallback.kind);
+    covered.add(fallback.kind);
+    return (essential ? undefined : spare.shift()) ?? fallback;
+  });
 }

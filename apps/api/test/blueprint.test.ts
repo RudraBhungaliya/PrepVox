@@ -1,4 +1,4 @@
-import { QUESTION_COUNT, RoundType, listClaims, matchJob, type BlueprintConfig, type QuestionNode } from '@prepvox/shared';
+import { QUESTION_COUNT, RoundType, listClaims, matchJob, planKinds, skillLines, type BlueprintConfig, type QuestionNode } from '@prepvox/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateBlueprint } from '../src/blueprint/generate';
 import { groundNodes } from '../src/blueprint/ground';
@@ -19,12 +19,28 @@ describe('rule-based questions', () => {
     for (const durationMin of [10, 20, 30] as const) {
       const nodes = buildGraphWithRules(profile, { ...config, roundType, durationMin });
       expect(nodes).toHaveLength(QUESTION_COUNT[durationMin]);
-      expect(nodes.every((n) => claims.includes(n.sourceClaim))).toBe(true);
+      expect(nodes.every((n) => [...claims, ...(n.kind === 'fundamentals' ? skillLines(profile) : [])].includes(n.sourceClaim))).toBe(true);
       expect(new Set(nodes.map((n) => n.primaryQuestion)).size).toBe(nodes.length);
     }
   });
+  it('follows the plan: every project in depth, and basics of different technologies', () => {
+    const nodes = buildGraphWithRules(profile, { ...config, durationMin: 30 });
+    expect(nodes.map((n) => n.kind)).toEqual(planKinds('MIXED', 30));
+    expect(nodes.filter((n) => n.kind === 'project_deep_dive').map((n) => n.topic).sort()).toEqual(['DocChat', 'RideShare Matcher']);
+    const basics = nodes.filter((n) => n.kind === 'fundamentals').map((n) => n.topic);
+    expect(new Set(basics).size).toBe(3);
+    const skills = profile.skills.flatMap((g) => g.items.map((i) => i.name)).join(' ');
+    for (const topic of basics) expect(skills).toContain(topic.replace(' fundamentals', ''));
+  });
+  it('asks something else when there are no skills or technical projects', () => {
+    const plain = { ...profile, skills: [], projects: [], experiences: [{ company: 'Acme', role: 'Lead', duration: '', bullets: ['Ran three warehouses', 'Reduced late shipments by 18%'], claimedMetrics: [] }] };
+    const nodes = buildGraphWithRules(plain, { ...config, durationMin: 10 });
+    expect(nodes).toHaveLength(4);
+    expect(nodes.some((n) => ['fundamentals', 'project_deep_dive'].includes(n.kind))).toBe(false);
+  });
   it('speaks a bullet as a sentence', () => {
     expect(introduce('Cut p95 latency by 40%.', 'At Acme')).toBe('At Acme, you cut p95 latency by 40%.');
+    expect(introduce('Fine-tuned a model', '')).toBe('You fine-tuned a model.');
     expect(introduce('Real-time chat with WebSockets', '')).toBe('Your resume mentions Real-time chat with WebSockets.');
   });
 });
@@ -39,7 +55,9 @@ describe('job description', () => {
     const { graph, job } = await generateBlueprint(profile, { ...config, jobDescription }, null, log);
     expect(job!.missing).toContain('Kubernetes');
     expect(graph.nodes).toHaveLength(7);
-    expect(graph.nodes[0]!.sourceClaim).toMatch(/Kafka|PostgreSQL/);
+    // The project built on PostgreSQL.
+    expect(graph.nodes[0]!.topic).toBe('RideShare Matcher');
+    expect(graph.nodes[1]!.topic).toMatch(/Kafka|Go|PostgreSQL/);
     expect(graph.nodes.at(-1)!.primaryQuestion).toMatch(/don't see on your resume/);
     expect(claims).toContain(graph.nodes.at(-1)!.sourceClaim);
   });
@@ -68,7 +86,9 @@ describe('grounding model output', () => {
     const result = await generateBlueprint(profile, config, fakeLlm(nodes), log);
     expect(result.engine).toBe('llm');
     expect(new Set(result.graph.nodes.map((n) => n.id)).size).toBe(result.graph.nodes.length);
-    expect(result.graph.nodes.length).toBeGreaterThan(4);
+    expect(result.graph.nodes).toHaveLength(7);
+    // The model wrote no fundamentals questions, so they come from the bank.
+    expect(result.graph.nodes.some((n) => n.kind === 'fundamentals')).toBe(true);
   });
   it('refuses an empty profile', async () => {
     const empty = { ...profile, experiences: [], projects: [] };

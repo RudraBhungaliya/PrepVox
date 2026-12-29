@@ -1,8 +1,8 @@
 import {
-  QUESTION_COUNT,
   listClaims,
   mentions,
   mentionsSkill,
+  planKinds,
   type BlueprintConfig,
   type Difficulty,
   type JobMatch,
@@ -10,38 +10,115 @@ import {
   type QuestionNode,
   type ResumeClaim,
   type ResumeProfile,
-  type RoundType,
 } from '@prepvox/shared';
 import { topicOf } from '../resume/topics';
+import { pickFundamentals, type Fundamental } from './fundamentals';
 
-/** Question kinds in the order they are asked, repeated until the round is full. */
-const KIND_CYCLE: Record<RoundType, QuestionKind[]> = {
-  TECHNICAL_DEEP_DIVE: ['technical', 'experience', 'technical', 'technical', 'system_design'],
-  PROJECT_EXPERIENCE: ['experience', 'experience', 'technical', 'experience', 'behavioral'],
-  BEHAVIORAL_SYSTEM_DESIGN: ['behavioral', 'system_design'],
-  MIXED: ['experience', 'technical', 'behavioral', 'system_design'],
-};
+type ClaimKind = Exclude<QuestionKind, 'fundamentals' | 'project_deep_dive'>;
 
 const MAX_SPOKEN_WORDS = 24;
 
 /** Builds a question plan from resume lines alone, with no model. */
 export function buildGraphWithRules(profile: ResumeProfile, config: BlueprintConfig, job: JobMatch | null = null): QuestionNode[] {
   const claims = rankClaims(listClaims(profile), job);
-  const cycle = KIND_CYCLE[config.roundType];
-  const target = QUESTION_COUNT[config.durationMin];
+  const fundamentals = pickFundamentals(profile, config.difficulty, job);
+  const projects = groupProjects(claims);
   const used = new Set<string>();
   const nodes: QuestionNode[] = [];
-  // Go through every claim before reusing one, and never ask the same kind about it twice.
-  for (let i = 0; nodes.length < target && i < target + claims.length * 4; i++) {
-    const kind = cycle[nodes.length % cycle.length]!;
-    const claim = claims
-      .filter((c) => !used.has(`${kind}:${c.text}`))
-      .sort((a, b) => timesUsed(used, a) + misfit(kind, a) - timesUsed(used, b) - misfit(kind, b))[0];
-    if (!claim) break;
-    used.add(`${kind}:${claim.text}`);
-    nodes.push(buildNode(`q${nodes.length + 1}`, kind, claim, config.difficulty, nodes.filter((n) => n.kind === kind).length));
+  const count = (kind: QuestionKind) => nodes.filter((n) => n.kind === kind).length;
+
+  for (const planned of planKinds(config.roundType, config.durationMin)) {
+    const id = `q${nodes.length + 1}`;
+    if (planned === 'fundamentals') {
+      const next = fundamentals[count('fundamentals')];
+      if (next) {
+        nodes.push(buildFundamentalsNode(id, next));
+        continue;
+      }
+    }
+    if (planned === 'project_deep_dive') {
+      const nth = count('project_deep_dive');
+      const project = projects[nth % projects.length];
+      const stage = Math.floor(nth / projects.length);
+      if (project && stage < DEEP_DIVES.length) {
+        const claim = project[stage % project.length]!;
+        used.add(`${planned}:${claim.text}`);
+        nodes.push(buildDeepDiveNode(id, claim, stage));
+        continue;
+      }
+    }
+    // With no skills or projects left to use, ask about a decision instead.
+    const wanted: ClaimKind[] = planned === 'fundamentals' || planned === 'project_deep_dive' ? ['technical', 'experience'] : [planned, 'technical', 'experience'];
+    for (const kind of wanted) {
+      const claim = claims
+        .filter((c) => !used.has(`${kind}:${c.text}`))
+        .sort((a, b) => timesUsed(used, a) + misfit(kind, a) - timesUsed(used, b) - misfit(kind, b))[0];
+      if (!claim) continue;
+      used.add(`${kind}:${claim.text}`);
+      nodes.push(buildNode(id, kind, claim, config.difficulty, count(kind)));
+      break;
+    }
   }
   return nodes;
+}
+
+/** Lines grouped by project, best project first. Jobs stand in when there are no projects. */
+function groupProjects(ranked: ResumeClaim[]): ResumeClaim[][] {
+  const own = ranked.filter((c) => c.source === 'project');
+  const groups = new Map<string, ResumeClaim[]>();
+  for (const claim of own.length ? own : ranked.filter((c) => topicOf(c.text) && !PEOPLE.test(c.text))) {
+    groups.set(claim.context, [...(groups.get(claim.context) ?? []), claim]);
+  }
+  return [...groups.values()];
+}
+
+/** Successive visits to the same project go further in. */
+const DEEP_DIVES = [
+  {
+    ask: 'Walk me through the architecture, from the input coming in to the result going out.',
+    vague: ['Which part did you build yourself? What goes into it and what comes out?', 'What data do you store, and why did you store it that way?', 'Pick the most important component. What does it do, step by step?'],
+    strong: ['What happens if that fails halfway through?', 'Which step is the slowest, and how do you know?', 'How did you test it, and what did testing miss?'],
+    rubric: ['Names the main components and how data moves between them', 'Explains why a key part was designed that way', 'Knows the internals of the part they built'],
+  },
+  {
+    ask: 'What was the hardest technical problem in it, and how did you work out the solution?',
+    vague: ['What did you see that told you something was wrong?', 'What did you try first?', 'What exactly did you change to fix it?'],
+    strong: ['Why did the other approaches not work?', 'What would make that problem come back?', 'What did the fix cost you elsewhere?'],
+    rubric: ['Describes one specific problem', 'Explains how the cause was found', 'Compares the solution with something that did not work'],
+  },
+  {
+    ask: 'If you rebuilt it today, which design decision would you change first, and why?',
+    vague: ['What is wrong with it the way it is?', 'What would you use instead?', 'How would you know the new version is better?'],
+    strong: ['How would you move to that without breaking what works?', 'What would you lose by changing it?', 'What did you know then that made the first choice reasonable?'],
+    rubric: ['Admits a real weakness', 'Proposes a concrete alternative', 'Weighs the cost of changing it'],
+  },
+];
+
+function buildDeepDiveNode(id: string, claim: ResumeClaim, stage: number): QuestionNode {
+  const { ask, vague, strong, rubric } = DEEP_DIVES[stage]!;
+  const name = claim.context || 'that work';
+  const subject = claim.source === 'project' ? name : `your work as ${withArticle(name)}`;
+  return {
+    id,
+    kind: 'project_deep_dive',
+    topic: name.slice(0, 120),
+    sourceClaim: claim.text,
+    primaryQuestion: `${stage ? 'Coming back to' : 'Let’s go deep on'} ${subject}. ${introduce(claim.text, '')} ${ask}`.slice(0, 500),
+    followUpTriggers: { whenVague: vague, whenStrong: strong },
+    rubricCriteria: rubric,
+  };
+}
+
+function buildFundamentalsNode(id: string, item: Fundamental): QuestionNode {
+  return {
+    id,
+    kind: 'fundamentals',
+    topic: `${item.skill} fundamentals`.slice(0, 120),
+    sourceClaim: item.sourceClaim,
+    primaryQuestion: `You list ${item.skill}, so let’s check the basics. ${item.question}`,
+    followUpTriggers: { whenVague: ['Can you explain how that works with a small example?'], whenStrong: [item.deeper] },
+    rubricCriteria: item.rubric,
+  };
 }
 
 const timesUsed = (used: Set<string>, claim: ResumeClaim) =>
@@ -50,7 +127,7 @@ const timesUsed = (used: Set<string>, claim: ResumeClaim) =>
 const PEOPLE = /\b(mentor|led|lead|manag|coordinat|organi[sz]|collaborat|team|stakeholder|interns?)/i;
 
 /** Costs as much as two earlier uses, so a fitting line is asked about again before a poor fit. */
-function misfit(kind: QuestionKind, claim: ResumeClaim): number {
+function misfit(kind: ClaimKind, claim: ResumeClaim): number {
   if (kind === 'behavioral') return PEOPLE.test(claim.text) ? 0 : 0.5;
   if (kind === 'experience') return 0;
   const technical = topicOf(claim.text) !== null && !PEOPLE.test(claim.text) && !/\btests?\b/i.test(claim.text);
@@ -63,7 +140,7 @@ function rankClaims(claims: ResumeClaim[], job: JobMatch | null): ResumeClaim[] 
     .map((claim, order) => ({
       claim,
       order,
-      score: (claim.hasMetric ? 3 : 0) + (topicOf(claim.text) ? 2 : 0) + (job?.matched.some((s) => mentionsSkill(claim.text, s)) ? 4 : 0) + Math.min(claim.text.split(/\s+/).length / 10, 2),
+      score: (claim.hasMetric ? 3 : 0) + (topicOf(claim.text) ? 2 : 0) + (job?.matched.some((s) => mentionsSkill(claim.text, s) || claim.stack.some((t) => mentionsSkill(t, s))) ? 4 : 0) + Math.min(claim.text.split(/\s+/).length / 10, 2),
     }))
     .sort((a, b) => b.score - a.score || a.order - b.order)
     .map((s) => s.claim);
@@ -99,7 +176,7 @@ export function buildGapNode(id: string, skill: string, profile: ResumeProfile, 
   };
 }
 
-function buildNode(id: string, kind: QuestionKind, claim: ResumeClaim, difficulty: Difficulty, nth: number): QuestionNode {
+function buildNode(id: string, kind: ClaimKind, claim: ResumeClaim, difficulty: Difficulty, nth: number): QuestionNode {
   const topic = topicOf(claim.text) ?? topicOf(claim.stack.join(', '));
   const tech = topic && mentions(claim.text, topic.term) && /^[A-Z]/.test(topic.term) ? topic.term : undefined;
   const place = claim.context ? (claim.source === 'project' ? `On ${claim.context}` : `As ${withArticle(claim.context)}`) : '';
@@ -163,7 +240,7 @@ export function introduce(claim: string, place: string): string {
   let spoken = words.slice(0, MAX_SPOKEN_WORDS).join(' ');
   if (words.length > MAX_SPOKEN_WORDS) spoken = spoken.replace(/[,;]?\s+(and|or|with|to|by|for|of|the|a|an|in|on|using|from|while)$/i, '');
   const verb = words[0] ?? '';
-  if (IRREGULAR.test(verb) || /^[a-z]{2,}ed$/i.test(verb)) {
+  if (IRREGULAR.test(verb) || /^[a-z]{2,}(-[a-z]+)?ed$/i.test(verb)) {
     const said = verb.toLowerCase() + spoken.slice(verb.length);
     return place ? `${place}, you ${said}.` : `You ${said}.`;
   }
@@ -171,5 +248,6 @@ export function introduce(claim: string, place: string): string {
 }
 
 function withArticle(role: string): string {
-  return /^[aeiou]/i.test(role) ? `an ${role}` : `a ${role}`;
+  // Initials go by sound: an ML engineer, an SDE, a UI developer.
+  return /^([aeio]|u(?!I|X|S))/i.test(role) || /^[FHLMNRSX][A-Z]/.test(role) ? `an ${role}` : `a ${role}`;
 }
