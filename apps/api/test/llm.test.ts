@@ -29,6 +29,46 @@ describe('generate', () => {
   });
 });
 
+describe('when the main model is unavailable', () => {
+  const schema = z.object({ n: z.number() });
+  const modelOf = (init?: RequestInit) => JSON.parse(String(init!.body)).model as string;
+
+  it.each([429, 503])('uses the live model after a %s, and keeps to it for a while', async (status) => {
+    const asked: string[] = [];
+    const llm = createLlm(config, async (_url, init) => {
+      asked.push(modelOf(init));
+      return modelOf(init) === 'big' ? new Response('busy', { status }) : completion('{"n":1}');
+    })!;
+    await expect(llm.generate({ name: 'x', prompt, schema })).resolves.toEqual({ n: 1 });
+    await llm.generate({ name: 'x', prompt, schema });
+    expect(asked).toEqual(['big', 'fast', 'fast']);
+  });
+  it('uses the live model when the main one hangs', async () => {
+    const llm = createLlm(config, (_url, init) =>
+      modelOf(init) === 'fast'
+        ? Promise.resolve(completion('{"n":1}'))
+        : new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason))))!;
+    await expect(llm.generate({ name: 'x', prompt, schema, timeoutMs: 100 })).resolves.toEqual({ n: 1 });
+  });
+  it('goes back to the main model when both are briefly busy', async () => {
+    const replies = [new Response('', { status: 503 }), new Response('', { status: 503 }), completion('{"n":3}')];
+    const llm = createLlm(config, async () => replies.shift()!)!;
+    await expect(llm.generate({ name: 'x', prompt, schema })).resolves.toEqual({ n: 3 });
+  });
+  it('streams from the main model when the live one is busy', async () => {
+    const llm = createLlm(config, async (_url, init) =>
+      modelOf(init) === 'fast' ? new Response('', { status: 503 }) : new Response('data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n'))!;
+    let text = '';
+    for await (const part of llm.stream(prompt)) text += part;
+    expect(text).toBe('Hi');
+  });
+  it('does not retry a rejected key', async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () => new Response('bad key', { status: 401 }));
+    await expect(createLlm(config, fetchFn)!.generate({ name: 'x', prompt, schema })).rejects.toThrow(/401/);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('stream', () => {
   it('yields text split across network chunks', async () => {
     const body = 'data: {"choices":[{"delta":{"content":"Hel"}}]}\n\ndata: {"choices":[{"delta":{"content":"lo"}}]}\n\ndata: [DONE]\n\n';

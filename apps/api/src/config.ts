@@ -16,7 +16,7 @@ const Env = z
     COOKIE_SECURE: optional.transform((v) => v === 'true'),
     LLM_API_KEY: optional,
     LLM_BASE_URL: withDefault('https://generativelanguage.googleapis.com/v1beta/openai'),
-    LLM_MODEL: withDefault('gemini-3.8-flash'),
+    LLM_MODEL: withDefault('gemini-3.6-flash'),
     LLM_LIVE_MODEL: withDefault('gemini-3.5-flash-lite'),
     LLM_REASONING_EFFORT: optional,
     DEEPGRAM_API_KEY: optional,
