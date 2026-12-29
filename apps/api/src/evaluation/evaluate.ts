@@ -1,12 +1,8 @@
 import type { PrismaClient, EvaluationReportRow } from '@prepvox/db';
 import {
-  EvaluationDraft,
   EvaluationReport,
   QuestionGraph,
-  ResumeProfile,
-  evaluationPrompt,
   overallScore,
-  type Engine,
   type QuestionFeedback,
   type QuestionNode,
   type RetryDrill,
@@ -15,7 +11,8 @@ import {
 import type { FastifyBaseLogger } from 'fastify';
 import { toTurn } from '../interview/lifecycle';
 import type { Llm } from '../llm';
-import { evaluateWithRules, pacingScore, type Answered } from './rules';
+import { reviewInterview } from '../agents/review-graph';
+import { pacingScore, type Answered } from './rules';
 
 const DRILL_BELOW = 70;
 const MAX_DRILLS = 3;
@@ -27,32 +24,6 @@ export function groupAnswers(nodes: QuestionNode[], turns: TranscriptTurn[]): An
     const answer = exchange.filter((t) => t.role === 'CANDIDATE').map((t) => t.content).join(' ');
     return answer ? [{ node, exchange, answer }] : [];
   });
-}
-
-export async function evaluate(
-  input: { profile: ResumeProfile; targetRole: string; difficulty: Parameters<typeof evaluationPrompt>[1]['difficulty']; answered: Answered[] },
-  llm: Llm | null,
-  log: Pick<FastifyBaseLogger, 'warn'>,
-): Promise<{ draft: EvaluationDraft; engine: Engine }> {
-  const { answered, profile } = input;
-  const rules = evaluateWithRules(answered);
-  if (!llm) return { draft: rules, engine: 'rules' };
-  try {
-    const draft = await llm.generate({
-      name: 'evaluation',
-      prompt: evaluationPrompt(profile, input, answered),
-      schema: EvaluationDraft,
-      timeoutMs: 60_000,
-    });
-    // One entry per answered question, in order, whatever the model returned.
-    const perQuestionFeedback = rules.perQuestionFeedback.map(
-      (own) => draft.perQuestionFeedback.find((f) => f.questionNodeId === own.questionNodeId) ?? own,
-    );
-    return { draft: { ...draft, perQuestionFeedback }, engine: 'llm' };
-  } catch (err) {
-    log.warn({ err }, 'LLM evaluation failed; using rules');
-    return { draft: rules, engine: 'rules' };
-  }
 }
 
 export function pickDrills(feedback: QuestionFeedback[], nodes: QuestionNode[]): RetryDrill[] {
@@ -107,7 +78,7 @@ export class ReportService {
       include: {
         report: { select: { id: true } },
         turns: { orderBy: { timestampMs: 'asc' } },
-        blueprint: { include: { resume: true } },
+        blueprint: true,
       },
     });
     if (session.report) return;
@@ -116,9 +87,8 @@ export class ReportService {
     const { nodes } = QuestionGraph.parse(blueprint.questionGraphJson);
     const answered = groupAnswers(nodes, turns);
     if (!answered.length) return;
-    const { draft, engine } = await evaluate(
+    const { draft, engine } = await reviewInterview(
       {
-        profile: ResumeProfile.parse(blueprint.resume.parsedJson),
         targetRole: blueprint.targetRole,
         difficulty: blueprint.difficulty,
         answered,
