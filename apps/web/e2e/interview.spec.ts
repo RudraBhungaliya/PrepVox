@@ -81,7 +81,9 @@ test('typed interview, from resume to report, drill and progress', async ({ page
   expect((await download).suggestedFilename()).toMatch(/^prepvox-report-.+\.md$/);
 
   await page.goto('/history');
-  await expect(page.getByRole('heading', { name: 'How your resume holds up' })).toBeVisible();
+  for (const name of ['Strong points', 'Weak points', 'Average scores', 'How your resume holds up', 'Interviews']) {
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  }
   await page.getByRole('button', { name: /^Practise:/ }).first().click();
   await page.getByRole('button', { name: 'Join the interview' }).click();
   await typeAnswer(page, ANSWER);

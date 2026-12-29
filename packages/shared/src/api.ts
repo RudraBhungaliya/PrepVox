@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Difficulty, QuestionGraph, RoundType } from './blueprint';
+import { Difficulty, QuestionGraph, QuestionKind, RoundType } from './blueprint';
 import { JobMatch } from './job';
 import { EvaluationReport } from './evaluation';
 import { ResumeProfile } from './resume';
@@ -78,10 +78,18 @@ export const ReportState = z.discriminatedUnion('state', [
 ]);
 export type ReportState = z.infer<typeof ReportState>;
 
-/** How one resume line has held up across every time it was asked about. */
+/** Scores at or above this are strong points; those below WEAK_BELOW are weak points. */
+export const STRONG_FROM = 70;
+export const WEAK_BELOW = 60;
+
+/** How one resume line, or one technology's fundamentals, has held up each time it was asked about. */
 export const ClaimProgress = z.object({
   claim: z.string(),
   topic: z.string(),
+  kind: QuestionKind,
+  /** From the latest feedback: the best thing about the answer, and the main thing missing. */
+  praise: z.string().nullable(),
+  advice: z.string().nullable(),
   /** Scores in the order they were earned. */
   scores: z.array(z.number()).min(1),
   /** The latest session that asked about it, so it can be retried from there. */
@@ -93,6 +101,12 @@ export type ClaimProgress = z.infer<typeof ClaimProgress>;
 export const Progress = z.object({
   /** Full interviews only, oldest first. Drills are left out so the trend compares like with like. */
   interviews: z.array(z.object({ sessionId: z.string(), targetRole: z.string(), overallScore: z.number(), createdAt: z.string() })),
+  /** Average score for each type of question, using the latest attempt at each. */
+  areas: z.array(z.object({ kind: QuestionKind, average: z.number(), topics: z.number() })),
+  /** Average of each report score over full interviews. Null before the first one. */
+  skills: z
+    .object({ technicalDepthScore: z.number(), resumeConsistencyScore: z.number(), clarityScore: z.number(), pacingScore: z.number() })
+    .nullable(),
   /** Weakest latest score first. */
   claims: z.array(ClaimProgress),
 });
