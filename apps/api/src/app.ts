@@ -1,0 +1,61 @@
+import cookie from '@fastify/cookie';
+import multipart from '@fastify/multipart';
+import rateLimit from '@fastify/rate-limit';
+import type { PrismaClient } from '@prepvox/db';
+import { MAX_RESUME_BYTES, type Capabilities } from '@prepvox/shared';
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import { ZodError } from 'zod';
+import { currentUserId } from './auth';
+import type { Config } from './config';
+import { AppError } from './errors';
+import type { Llm } from './llm';
+import { resumeRoutes } from './routes/resumes';
+
+export type Deps = { config: Config; db: PrismaClient; llm: Llm | null };
+
+export async function buildApp(deps: Deps, options: FastifyServerOptions = {}): Promise<FastifyInstance> {
+  const app = Fastify({ bodyLimit: 512 * 1024, ...options });
+
+  app.setErrorHandler((error, request, reply) => {
+    const fail = (status: number, code: string, message: string) =>
+      reply.code(status).send({ error: { code, message } });
+    if (error instanceof AppError) return fail(error.statusCode, error.code, error.message);
+    if (error instanceof ZodError) {
+      const issue = error.issues[0];
+      const where = issue?.path.length ? `${issue.path.join('.')}: ` : '';
+      return fail(400, 'INVALID_INPUT', `${where}${issue?.message ?? 'Invalid input'}`);
+    }
+    const { statusCode = 500, code = '', message } = error as Error & { statusCode?: number; code?: string };
+    if (code === 'FST_REQ_FILE_TOO_LARGE') {
+      return fail(413, 'FILE_TOO_LARGE', 'That file is over 5 MB. Export a smaller PDF or paste the text.');
+    }
+    if (statusCode === 429) return fail(429, 'RATE_LIMITED', 'Too many requests. Wait a minute and try again.');
+    if (statusCode < 500) return fail(statusCode, 'BAD_REQUEST', message);
+    request.log.error({ err: error }, 'request failed');
+    return fail(500, 'INTERNAL', 'Something went wrong on our side. Try again.');
+  });
+  app.setNotFoundHandler((_request, reply) =>
+    reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'No such endpoint.' } }),
+  );
+
+  await app.register(cookie, { secret: deps.config.SESSION_SECRET });
+  await app.register(rateLimit, {
+    max: 200,
+    timeWindow: '1 minute',
+    hook: 'preHandler',
+    keyGenerator: (request) => currentUserId(request) ?? request.ip,
+  });
+  await app.register(multipart, { limits: { fileSize: MAX_RESUME_BYTES, files: 1, fields: 5 } });
+
+  app.get('/health', async () => {
+    await deps.db.$queryRaw`SELECT 1`;
+    return { ok: true };
+  });
+  app.get('/capabilities', async (): Promise<Capabilities> => ({
+    llm: deps.llm !== null,
+    stt: 'browser',
+    tts: 'browser',
+  }));
+  await resumeRoutes(app, deps);
+  return app;
+}
