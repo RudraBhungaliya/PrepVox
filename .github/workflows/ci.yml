@@ -12,6 +12,19 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: prepvox
+          POSTGRES_PASSWORD: prepvox
+          POSTGRES_DB: prepvox_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U prepvox" --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://prepvox:prepvox@localhost:5432/prepvox_test
+      TEST_DATABASE_URL: postgresql://prepvox:prepvox@localhost:5432/prepvox_test
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -20,6 +33,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @prepvox/db run deploy
+      - run: pnpm --filter @prepvox/db seed
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
