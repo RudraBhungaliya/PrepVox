@@ -43,6 +43,7 @@ describe('rule-based evaluation', () => {
     const kafka = { ...node('q1'), sourceClaim: 'Designed a Kafka pipeline for 2,000,000 daily events' };
     const { resumeConsistencyScore, perQuestionFeedback } = evaluateWithRules(groupAnswers([kafka], turns));
     expect(resumeConsistencyScore).toBeLessThan(40);
+    expect(perQuestionFeedback[0]!.score).toBeLessThanOrEqual(50);
     expect(perQuestionFeedback[0]!.missing[0]).toMatch(/did not mention/);
   });
   it('scores fundamentals on the facts the answer covers', () => {
