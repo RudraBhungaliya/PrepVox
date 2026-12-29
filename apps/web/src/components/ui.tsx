@@ -30,7 +30,7 @@ export function Page({ children, narrow = false }: { children: ReactNode; narrow
         </Link>
         <nav className="flex gap-6 text-sm">
           <Link href="/history" className="text-muted hover:text-ink">
-            Past interviews
+            Your progress
           </Link>
           <Link href="/start" className="text-muted hover:text-ink">
             New interview
