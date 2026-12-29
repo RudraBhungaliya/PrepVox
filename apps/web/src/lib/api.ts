@@ -3,11 +3,14 @@ import {
   BlueprintDto,
   Capabilities,
   Progress,
+  Me,
   ReportState,
   ResumeDto,
+  ResumeSummary,
   SessionDto,
   SessionSummary,
   type BlueprintConfig,
+  type Credentials,
   type ResumeProfile,
   type SessionMode,
 } from '@prepvox/shared';
@@ -57,6 +60,13 @@ export const api = {
     return request('/resumes', ResumeDto, { method: 'POST', body });
   },
   pasteResume: (text: string) => request('/resumes', ResumeDto, json('POST', { text })),
+  resumes: () => request('/resumes', z.array(ResumeSummary)),
+  deleteResume: async (id: string) => void (await rawRequest(`/resumes/${id}`, { method: 'DELETE' })),
+  me: () => request('/me', Me),
+  register: (body: Credentials) => request('/auth/register', Me, json('POST', body)),
+  login: (body: Credentials) => request('/auth/login', Me, json('POST', body)),
+  logout: async () => void (await rawRequest('/auth/logout', json('POST'))),
+  deleteMe: async (password?: string) => void (await rawRequest('/me', json('DELETE', { password }))),
   resume: (id: string) => request(`/resumes/${id}`, ResumeDto),
   saveProfile: (id: string, profile: ResumeProfile) => request(`/resumes/${id}/profile`, ResumeDto, json('PUT', profile)),
   createBlueprint: (resumeId: string, config: BlueprintConfig) =>

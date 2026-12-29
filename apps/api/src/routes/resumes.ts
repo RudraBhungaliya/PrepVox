@@ -1,9 +1,9 @@
 import type { ResumeRow } from '@prepvox/db';
-import { Engine, MAX_RESUME_CHARS, ResumeProfile, type ResumeDto } from '@prepvox/shared';
+import { Engine, MAX_RESUME_CHARS, ResumeProfile, type ResumeDto, type ResumeSummary } from '@prepvox/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app';
-import { ensureUser, requireUserId } from '../auth';
+import { currentUserId, ensureUser, requireUserId } from '../auth';
 import { AppError, notFound } from '../errors';
 import { extractResumeText, validateResumeText } from '../resume/extract';
 import { parseResume } from '../resume/parse';
@@ -44,6 +44,26 @@ export async function resumeRoutes(app: FastifyInstance, { db, llm, config }: De
       data: { userId, fileName, rawText, parsedJson: profile, engine },
     });
     return reply.code(201).send(toResumeDto(row));
+  });
+
+  app.get('/resumes', async (request): Promise<ResumeSummary[]> => {
+    const userId = currentUserId(request);
+    if (!userId) return [];
+    const rows = await db.resume.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 20 });
+    return rows.map((row) => ({
+      id: row.id,
+      fileName: row.fileName,
+      targetRole: ResumeProfile.parse(row.parsedJson).targetRole,
+      createdAt: row.createdAt.toISOString(),
+    }));
+  });
+
+  /** Also deletes every interview and report built from the resume. */
+  app.delete('/resumes/:id', async (request, reply) => {
+    const { id } = IdParams.parse(request.params);
+    const { count } = await db.resume.deleteMany({ where: { id, userId: requireUserId(request) } });
+    if (!count) throw notFound('Resume');
+    return reply.code(204).send();
   });
 
   app.get('/resumes/:id', async (request) => {

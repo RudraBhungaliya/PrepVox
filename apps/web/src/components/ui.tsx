@@ -28,12 +28,15 @@ export function Page({ children, narrow = false }: { children: ReactNode; narrow
         <Link href="/" className="text-lg font-semibold tracking-tight">
           PrepVox
         </Link>
-        <nav className="flex gap-6 text-sm">
+        <nav className="flex gap-4 text-sm sm:gap-6">
           <Link href="/history" className="text-muted hover:text-ink">
             Your progress
           </Link>
           <Link href="/start" className="text-muted hover:text-ink">
             New interview
+          </Link>
+          <Link href="/account" className="text-muted hover:text-ink">
+            Account
           </Link>
         </nav>
       </header>

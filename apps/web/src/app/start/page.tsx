@@ -1,11 +1,12 @@
 'use client';
 
 import { MAX_RESUME_BYTES } from '@prepvox/shared';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type DragEvent } from 'react';
 import { Button, Choices, ErrorNote, Page, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
-import { useAction } from '@/lib/hooks';
+import { useAction, useLoad } from '@/lib/hooks';
 
 export default function Start() {
   const router = useRouter();
@@ -80,9 +81,31 @@ export default function Start() {
             </Button>
           </form>
         )}
+        {!busy && <SavedResumes />}
         {busy && <Spinner label="Reading your resume" />}
         {error && <ErrorNote>{error}</ErrorNote>}
       </div>
     </Page>
+  );
+}
+
+/** Extra to the main task, so it stays out of the way while loading or if it fails. */
+function SavedResumes() {
+  const { data } = useLoad('resumes', api.resumes);
+  if (!data?.length) return null;
+  return (
+    <section className="border-line border-t pt-6">
+      <h2 className="font-medium">Or use one you added before</h2>
+      <ul className="divide-line mt-2 divide-y">
+        {data.slice(0, 5).map((r) => (
+          <li key={r.id}>
+            <Link href={`/resumes/${r.id}`} className="hover:text-pine flex justify-between gap-4 py-3">
+              <span className="truncate">{r.fileName}</span>
+              <span className="text-muted shrink-0">{r.targetRole}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
