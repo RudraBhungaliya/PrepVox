@@ -1,0 +1,132 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum RoundType {
+  TECHNICAL_DEEP_DIVE
+  PROJECT_EXPERIENCE
+  BEHAVIORAL_SYSTEM_DESIGN
+  MIXED
+}
+
+enum Difficulty {
+  NEW_GRAD
+  MID
+  SENIOR
+}
+
+enum SessionStatus {
+  CREATED
+  LIVE
+  COMPLETED
+  FAILED
+}
+
+enum SessionMode {
+  VOICE
+  TEXT_FALLBACK
+}
+
+enum TurnRole {
+  INTERVIEWER
+  CANDIDATE
+}
+
+model User {
+  id        String   @id @default(uuid())
+  /// Null until a guest claims their account.
+  email     String?  @unique
+  name      String?
+  createdAt DateTime @default(now())
+  resumes   Resume[]
+}
+
+model Resume {
+  id         String               @id @default(uuid())
+  userId     String
+  fileName   String
+  rawText    String
+  parsedJson Json
+  /// "llm" or "rules": which parser produced parsedJson.
+  engine     String
+  createdAt  DateTime             @default(now())
+  user       User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  blueprints InterviewBlueprint[]
+
+  @@index([userId, createdAt])
+}
+
+model InterviewBlueprint {
+  id                String             @id @default(uuid())
+  resumeId          String
+  targetRole        String
+  roundType         RoundType
+  difficulty        Difficulty
+  durationMin       Int
+  focusAreas        String[]
+  questionGraphJson Json
+  engine            String
+  isDrill           Boolean            @default(false)
+  createdAt         DateTime           @default(now())
+  resume            Resume             @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  sessions          InterviewSession[]
+
+  @@index([resumeId])
+}
+
+model InterviewSession {
+  id              String             @id @default(uuid())
+  blueprintId     String
+  /// The session a retry drill came from.
+  parentSessionId String?
+  status          SessionStatus      @default(CREATED)
+  mode            SessionMode        @default(VOICE)
+  startedAt       DateTime?
+  endedAt         DateTime?
+  durationSec     Int?
+  createdAt       DateTime           @default(now())
+  blueprint       InterviewBlueprint @relation(fields: [blueprintId], references: [id], onDelete: Cascade)
+  parentSession   InterviewSession?  @relation("Drills", fields: [parentSessionId], references: [id], onDelete: SetNull)
+  drills          InterviewSession[] @relation("Drills")
+  turns           TranscriptTurn[]
+  report          EvaluationReport?
+
+  @@index([blueprintId])
+  @@index([parentSessionId])
+}
+
+model TranscriptTurn {
+  id             String           @id @default(uuid())
+  sessionId      String
+  role           TurnRole
+  content        String
+  questionNodeId String?
+  /// Milliseconds since the session went live.
+  timestampMs    Int
+  audioMetaJson  Json?
+  session        InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, timestampMs])
+}
+
+model EvaluationReport {
+  id                      String           @id @default(uuid())
+  sessionId               String           @unique
+  overallScore            Int
+  technicalDepthScore     Int
+  clarityScore            Int
+  resumeConsistencyScore  Int
+  pacingScore             Int
+  strengthsJson           Json
+  weakAreasJson           Json
+  perQuestionFeedbackJson Json
+  retryDrillsJson         Json
+  engine                  String
+  createdAt               DateTime         @default(now())
+  session                 InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
