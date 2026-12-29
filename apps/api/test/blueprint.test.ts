@@ -1,0 +1,79 @@
+import { QUESTION_COUNT, RoundType, listClaims, type BlueprintConfig, type QuestionNode } from '@prepvox/shared';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { generateBlueprint, groundNodes } from '../src/blueprint/generate';
+import { buildGraphWithRules, introduce } from '../src/blueprint/rules';
+import type { Llm } from '../src/llm';
+import { parseResumeWithRules } from '../src/resume/rules';
+import { RESUME, signedInResume, testApp } from './helpers';
+
+const profile = parseResumeWithRules(RESUME);
+const claims = listClaims(profile).map((c) => c.text);
+const config: BlueprintConfig = { targetRole: 'Backend Engineer', roundType: 'MIXED', difficulty: 'MID', durationMin: 20 };
+const log = { warn: () => {} };
+const fakeLlm = (nodes: QuestionNode[]) =>
+  ({ generate: async () => ({ nodes }), stream: () => { throw new Error('unused'); } }) as unknown as Llm;
+
+describe('rule-based questions', () => {
+  it.each(RoundType.options)('fills a %s round with distinct questions tied to resume lines', (roundType) => {
+    for (const durationMin of [10, 20, 30] as const) {
+      const nodes = buildGraphWithRules(profile, { ...config, roundType, durationMin });
+      expect(nodes).toHaveLength(QUESTION_COUNT[durationMin]);
+      expect(nodes.every((n) => claims.includes(n.sourceClaim))).toBe(true);
+      expect(new Set(nodes.map((n) => n.primaryQuestion)).size).toBe(nodes.length);
+    }
+  });
+  it('speaks a bullet as a sentence', () => {
+    expect(introduce('Cut p95 latency by 40%.', 'At Acme')).toBe('At Acme, you cut p95 latency by 40%.');
+    expect(introduce('Real-time chat with WebSockets', '')).toBe('Your resume mentions Real-time chat with WebSockets.');
+  });
+});
+
+describe('grounding model output', () => {
+  const node = buildGraphWithRules(profile, config)[0]!;
+
+  it('restores the exact line and drops invented claims', () => {
+    const paraphrased = { ...node, sourceClaim: claims[0]!.toLowerCase().replace('adding ', '') };
+    const invented = { ...node, sourceClaim: 'Led a 40-person team at Google' };
+    expect(groundNodes([paraphrased, invented], claims).map((n) => n.sourceClaim)).toEqual([claims[0]]);
+  });
+  it('uses rules when the model invents everything', async () => {
+    const llm = fakeLlm([{ ...node, sourceClaim: 'Won a Nobel prize' }]);
+    const result = await generateBlueprint(profile, config, llm, log);
+    expect(result.engine).toBe('rules');
+    expect(result.graph.nodes).toHaveLength(7);
+  });
+  it('tops up a short but valid model plan', async () => {
+    const nodes = claims.slice(0, 4).map((sourceClaim) => ({ ...node, sourceClaim }));
+    const result = await generateBlueprint(profile, config, fakeLlm(nodes), log);
+    expect(result.engine).toBe('llm');
+    expect(new Set(result.graph.nodes.map((n) => n.id)).size).toBe(result.graph.nodes.length);
+    expect(result.graph.nodes.length).toBeGreaterThan(4);
+  });
+  it('refuses an empty profile', async () => {
+    const empty = { ...profile, experiences: [], projects: [] };
+    await expect(generateBlueprint(empty, config, null, log)).rejects.toMatchObject({ code: 'NO_CLAIMS' });
+  });
+});
+
+describe('blueprint routes', () => {
+  let ctx: Awaited<ReturnType<typeof testApp>>;
+  beforeAll(async () => void (ctx = await testApp()));
+  afterAll(() => ctx.app.close());
+
+  it('creates and returns a blueprint for the owner only', async () => {
+    const { resume, cookies } = await signedInResume(ctx.app);
+    const url = `/resumes/${resume.id}/blueprints`;
+    const created = await ctx.app.inject({ method: 'POST', url, cookies, payload: config });
+    expect(created.statusCode).toBe(201);
+    const get = `/blueprints/${created.json().id}`;
+    expect((await ctx.app.inject({ url: get, cookies })).json()).toEqual(created.json());
+    const other = await signedInResume(ctx.app);
+    expect((await ctx.app.inject({ url: get, cookies: other.cookies })).statusCode).toBe(404);
+    expect((await ctx.app.inject({ method: 'POST', url, cookies: other.cookies, payload: config })).statusCode).toBe(404);
+  });
+  it('rejects durations that are not offered', async () => {
+    const { resume, cookies } = await signedInResume(ctx.app);
+    const res = await ctx.app.inject({ method: 'POST', url: `/resumes/${resume.id}/blueprints`, cookies, payload: { ...config, durationMin: 45 } });
+    expect(res.statusCode).toBe(400);
+  });
+});

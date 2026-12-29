@@ -1,4 +1,5 @@
 import { createDb } from '@prepvox/db';
+import type { ResumeDto } from '@prepvox/shared';
 import { buildApp, type Deps } from '../src/app';
 import { loadConfig } from '../src/config';
 
@@ -11,6 +12,15 @@ export async function testApp(overrides: Partial<Deps> = {}) {
   const app = await buildApp({ config, db, llm: null, ...overrides });
   app.addHook('onClose', () => db.$disconnect());
   return { app, db };
+}
+
+type App = Awaited<ReturnType<typeof testApp>>['app'];
+
+/** Uploads the sample resume as a new guest. */
+export async function signedInResume(app: App) {
+  const res = await app.inject({ method: 'POST', url: '/resumes', payload: { text: RESUME } });
+  const cookie = res.cookies[0]!;
+  return { resume: res.json() as ResumeDto, cookies: { [cookie.name]: cookie.value } };
 }
 
 export const RESUME = `ASHA RAO

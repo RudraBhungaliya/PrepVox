@@ -9,6 +9,7 @@ import { currentUserId } from './auth';
 import type { Config } from './config';
 import { AppError } from './errors';
 import type { Llm } from './llm';
+import { blueprintRoutes } from './routes/blueprints';
 import { resumeRoutes } from './routes/resumes';
 
 export type Deps = { config: Config; db: PrismaClient; llm: Llm | null };
@@ -57,5 +58,6 @@ export async function buildApp(deps: Deps, options: FastifyServerOptions = {}): 
     tts: 'browser',
   }));
   await resumeRoutes(app, deps);
+  await blueprintRoutes(app, deps);
   return app;
 }
