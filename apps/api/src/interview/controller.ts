@@ -19,7 +19,8 @@ export type Move = {
   fallback: string;
 };
 
-const MAX_FOLLOW_UPS = 2;
+/** Projects are explored furthest; a fundamentals question is either known or not. */
+const maxFollowUps = ({ kind }: QuestionNode) => (kind === 'project_deep_dive' ? 3 : kind === 'fundamentals' ? 1 : 2);
 const WRAP_UP_MS = 45_000;
 /** Below this much time per remaining question, stop digging and move on. */
 const MIN_MS_PER_QUESTION = 100_000;
@@ -75,7 +76,7 @@ export function decideMove(input: {
     return probe('REPEAT', `They asked you to repeat. Ask your last question again in simpler words: "${asked.at(-1) ?? node.primaryQuestion}"`, `Of course. ${node.primaryQuestion}`);
   }
   if (analysis.intent === 'skip') return advance("That's fine, let's move on.");
-  if (followUps >= MAX_FOLLOW_UPS) return advance();
+  if (followUps >= maxFollowUps(node)) return advance();
 
   const hurried = next !== undefined && remainingMs / (nodes.length - index) < MIN_MS_PER_QUESTION;
   if (hurried && (analysis.quality !== 'vague' || followUps > 0)) return advance();
@@ -93,9 +94,10 @@ export function decideMove(input: {
     if (!question) return advance();
     return probe('PROBE_VAGUE', `The answer lacked specifics. Ask for the missing detail, along the lines of: "${question}"`, `I'd like a bit more detail. ${question}`);
   }
-  if (analysis.quality === 'strong' && followUps === 0) {
+  const digging = node.kind === 'project_deep_dive';
+  if (digging || (analysis.quality === 'strong' && followUps === 0)) {
     const question = unused(node.followUpTriggers.whenStrong);
-    if (question) return probe('PROBE_STRONG', `The answer was solid. Push one level deeper on something they said, along the lines of: "${question}"`, `Good, let's go a level deeper. ${question}`);
+    if (question) return probe('PROBE_STRONG', `Push one level deeper on something they said, along the lines of: "${question}"`, `${followUps === 0 ? "Good, let's go a level deeper." : 'Okay, one level further.'} ${question}`);
   }
   return advance();
 }
