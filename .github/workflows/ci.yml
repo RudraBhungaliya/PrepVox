@@ -38,3 +38,61 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: rules, llm: '0' }
+          - { name: model, llm: '1' }
+    name: browser (${{ matrix.name }})
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: prepvox
+          POSTGRES_PASSWORD: prepvox
+          POSTGRES_DB: prepvox_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U prepvox" --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://prepvox:prepvox@localhost:5432/prepvox_test
+      TEST_DATABASE_URL: postgresql://prepvox:prepvox@localhost:5432/prepvox_test
+      E2E_LLM: ${{ matrix.llm }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @prepvox/db run deploy
+      # Uses the Chrome that comes with the runner.
+      - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: traces-${{ matrix.name }}
+          path: apps/web/test-results
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SESSION_SECRET: ci-only-secret-that-is-long-enough-000
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --profile app up -d --build
+      - name: Wait for the app and read a resume through it
+        run: |
+          curl --retry 30 --retry-delay 2 --retry-all-errors -sSf http://localhost:3000/api/health
+          curl -sSf http://localhost:3000/ | grep -q PrepVox
+          curl -sSf http://localhost:3000/api/resumes -H 'content-type: application/json' \
+            -d '{"text":"Asha Rao\nBackend Engineer\nEXPERIENCE\nEngineer | Finlytics  2022 - 2024\n• Cut checkout latency by 40% with a Redis cache in front of Postgres\n• Ran the on-call rotation for four teams"}' | grep -q '"name":"Asha Rao"'
+      - if: failure()
+        run: docker compose --profile app logs
