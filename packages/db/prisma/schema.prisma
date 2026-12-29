@@ -72,6 +72,9 @@ model InterviewBlueprint {
   questionGraphJson Json
   engine            String
   isDrill           Boolean            @default(false)
+  jobDescription    String?
+  /// Skills the job asks for, split into matched and missing.
+  jobMatchJson      Json?
   createdAt         DateTime           @default(now())
   resume            Resume             @relation(fields: [resumeId], references: [id], onDelete: Cascade)
   sessions          InterviewSession[]

@@ -27,12 +27,13 @@ function Setup({ resume }: { resume: ResumeDto }) {
   const [roundType, setRoundType] = useState<RoundType>('MIXED');
   const [difficulty, setDifficulty] = useState<Difficulty>(/intern|student/i.test(resume.profile.experiences[0]?.role ?? 'student') ? 'NEW_GRAD' : 'MID');
   const [durationMin, setDurationMin] = useState<DurationMin>(20);
+  const [jobDescription, setJobDescription] = useState('');
   const { busy, error, run } = useAction();
 
   const build = () =>
     run(async () => {
       await api.saveProfile(resume.id, fromForm(form));
-      const blueprint = await api.createBlueprint(resume.id, { targetRole: form.targetRole, roundType, difficulty, durationMin });
+      const blueprint = await api.createBlueprint(resume.id, { targetRole: form.targetRole, roundType, difficulty, durationMin, jobDescription });
       router.push(`/blueprints/${blueprint.id}`);
     });
 
@@ -55,6 +56,10 @@ function Setup({ resume }: { resume: ResumeDto }) {
       <section className="border-line mt-12 space-y-8 border-t pt-10">
         <h2 className="text-3xl font-semibold">Set up the interview</h2>
         <Field label="Role you’re interviewing for" value={form.targetRole} onChange={(targetRole) => setForm({ ...form, targetRole })} />
+        <div>
+          <Field multiline label="Job description (optional)" value={jobDescription} onChange={setJobDescription} />
+          <p className="text-muted mt-1 text-sm">Paste it to focus on what the job asks for. Rounds of 20 minutes or more also ask about a skill you’re missing.</p>
+        </div>
         <Choices legend="Round" name="round" value={roundType} onChange={setRoundType} options={RoundType.options.map((value) => ({ value, label: ROUND_LABELS[value] }))} />
         <Choices legend="Level" name="level" value={difficulty} onChange={setDifficulty} options={Difficulty.options.map((value) => ({ value, label: DIFFICULTY_LABELS[value] }))} />
         <Choices legend="Length" name="length" value={durationMin} onChange={setDurationMin} options={DURATION_OPTIONS} />

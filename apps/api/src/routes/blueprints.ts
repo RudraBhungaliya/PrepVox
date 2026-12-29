@@ -1,5 +1,5 @@
 import type { BlueprintRow } from '@prepvox/db';
-import { BlueprintConfig, Engine, QuestionGraph, ResumeProfile, type BlueprintDto } from '@prepvox/shared';
+import { BlueprintConfig, Engine, JobMatch, QuestionGraph, ResumeProfile, type BlueprintDto } from '@prepvox/shared';
 import type { FastifyInstance } from 'fastify';
 import type { Deps } from '../app';
 import { requireUserId } from '../auth';
@@ -19,6 +19,7 @@ export function toBlueprintDto(row: BlueprintRow): BlueprintDto {
     graph: QuestionGraph.parse(row.questionGraphJson),
     engine: Engine.parse(row.engine),
     isDrill: row.isDrill,
+    jobMatch: JobMatch.nullable().parse(row.jobMatchJson),
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -29,14 +30,14 @@ export async function blueprintRoutes(app: FastifyInstance, { db, llm }: Deps) {
     const config = BlueprintConfig.parse(request.body);
     const resume = await db.resume.findFirst({ where: { id, userId: requireUserId(request) } });
     if (!resume) throw notFound('Resume');
-    const { graph, focusAreas, engine } = await generateBlueprint(
+    const { graph, focusAreas, engine, job } = await generateBlueprint(
       ResumeProfile.parse(resume.parsedJson),
       config,
       llm,
       request.log,
     );
     const row = await db.interviewBlueprint.create({
-      data: { resumeId: id, ...config, focusAreas, questionGraphJson: graph, engine },
+      data: { resumeId: id, ...config, focusAreas, questionGraphJson: graph, engine, ...(job && { jobMatchJson: job }) },
     });
     return reply.code(201).send(toBlueprintDto(row));
   });

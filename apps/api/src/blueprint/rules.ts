@@ -2,8 +2,10 @@ import {
   QUESTION_COUNT,
   listClaims,
   mentions,
+  mentionsSkill,
   type BlueprintConfig,
   type Difficulty,
+  type JobMatch,
   type QuestionKind,
   type QuestionNode,
   type ResumeClaim,
@@ -23,8 +25,8 @@ const KIND_CYCLE: Record<RoundType, QuestionKind[]> = {
 const MAX_SPOKEN_WORDS = 24;
 
 /** Builds a question plan from resume lines alone, with no model. */
-export function buildGraphWithRules(profile: ResumeProfile, config: BlueprintConfig): QuestionNode[] {
-  const claims = rankClaims(listClaims(profile));
+export function buildGraphWithRules(profile: ResumeProfile, config: BlueprintConfig, job: JobMatch | null = null): QuestionNode[] {
+  const claims = rankClaims(listClaims(profile), job);
   const cycle = KIND_CYCLE[config.roundType];
   const target = QUESTION_COUNT[config.durationMin];
   const used = new Set<string>();
@@ -56,12 +58,12 @@ function misfit(kind: QuestionKind, claim: ResumeClaim): number {
 }
 
 /** Prefers measurable, technical and detailed lines, while alternating between sources. */
-function rankClaims(claims: ResumeClaim[]): ResumeClaim[] {
+function rankClaims(claims: ResumeClaim[], job: JobMatch | null): ResumeClaim[] {
   const scored = claims
     .map((claim, order) => ({
       claim,
       order,
-      score: (claim.hasMetric ? 3 : 0) + (topicOf(claim.text) ? 2 : 0) + Math.min(claim.text.split(/\s+/).length / 10, 2),
+      score: (claim.hasMetric ? 3 : 0) + (topicOf(claim.text) ? 2 : 0) + (job?.matched.some((s) => mentionsSkill(claim.text, s)) ? 4 : 0) + Math.min(claim.text.split(/\s+/).length / 10, 2),
     }))
     .sort((a, b) => b.score - a.score || a.order - b.order)
     .map((s) => s.claim);
@@ -75,6 +77,26 @@ function rankClaims(claims: ResumeClaim[]): ResumeClaim[] {
     }
   }
   return ranked;
+}
+
+/** Asks about a skill the job wants and the resume lacks, starting from work the candidate has done. */
+export function buildGapNode(id: string, skill: string, profile: ResumeProfile, job: JobMatch): QuestionNode | null {
+  const claims = rankClaims(listClaims(profile), job).filter((c) => topicOf(c.text));
+  const claim = claims[0];
+  if (!claim) return null;
+  const where = claim.source === 'project' && claim.context ? `your work on ${claim.context}` : `your work${claim.context ? ` as ${withArticle(claim.context)}` : ''}`;
+  return {
+    id,
+    kind: 'technical',
+    topic: `${skill} (not on your resume)`,
+    sourceClaim: claim.text,
+    primaryQuestion: `This role uses ${skill}, which I don't see on your resume. Thinking about ${where}, where could ${skill} have helped, and what would you need to learn first?`,
+    followUpTriggers: {
+      whenVague: [`What do you already know about ${skill}, even from reading?`, `What have you used that is closest to ${skill}, and how does it differ?`],
+      whenStrong: [`When would ${skill} have been the wrong choice there?`],
+    },
+    rubricCriteria: ['Is honest about not having used it', 'Connects it to something they have built', 'Has a concrete plan to learn it'],
+  };
 }
 
 function buildNode(id: string, kind: QuestionKind, claim: ResumeClaim, difficulty: Difficulty, nth: number): QuestionNode {

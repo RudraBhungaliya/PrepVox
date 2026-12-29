@@ -6,6 +6,7 @@ import {
   blueprintPrompt,
   critiquePrompt,
   type BlueprintConfig,
+  type JobMatch,
   type QuestionNode,
   type ResumeProfile,
 } from '@prepvox/shared';
@@ -17,7 +18,7 @@ const MAX_DRAFTS = 2;
 /** Someone is watching a spinner: past this, use what has been accepted so far. */
 const BUDGET_MS = 60_000;
 
-type Input = { profile: ResumeProfile; config: BlueprintConfig; claims: string[] };
+type Input = { profile: ResumeProfile; config: BlueprintConfig; claims: string[]; job: JobMatch | null };
 
 const State = Annotation.Root({
   /** Questions that passed every check. */
@@ -36,7 +37,7 @@ const State = Annotation.Root({
  * Never throws. A failed step keeps whatever has been accepted.
  */
 export async function planQuestions(
-  { profile, config, claims }: Input,
+  { profile, config, claims, job }: Input,
   llm: Llm,
   log: Pick<FastifyBaseLogger, 'warn'>,
 ): Promise<QuestionNode[]> {
@@ -52,7 +53,7 @@ export async function planQuestions(
       try {
         const draft = await llm.generate({
           name: 'question_graph',
-          prompt: blueprintPrompt(profile, config, redraft),
+          prompt: blueprintPrompt(profile, config, job, redraft),
           schema: QuestionGraph,
           timeoutMs: timeLeft(),
         });

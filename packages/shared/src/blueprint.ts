@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_JOB_CHARS } from './job';
 
 export const RoundType = z.enum([
   'TECHNICAL_DEEP_DIVE',
@@ -63,5 +64,6 @@ export const BlueprintConfig = z.object({
   roundType: RoundType,
   difficulty: Difficulty,
   durationMin: DurationMin,
+  jobDescription: z.string().trim().max(MAX_JOB_CHARS, `Keep the job description under ${MAX_JOB_CHARS} characters`).optional(),
 });
 export type BlueprintConfig = z.infer<typeof BlueprintConfig>;

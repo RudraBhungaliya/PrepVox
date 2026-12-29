@@ -1,4 +1,4 @@
-import { QUESTION_COUNT, RoundType, listClaims, type BlueprintConfig, type QuestionNode } from '@prepvox/shared';
+import { QUESTION_COUNT, RoundType, listClaims, matchJob, type BlueprintConfig, type QuestionNode } from '@prepvox/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateBlueprint } from '../src/blueprint/generate';
 import { groundNodes } from '../src/blueprint/ground';
@@ -26,6 +26,26 @@ describe('rule-based questions', () => {
   it('speaks a bullet as a sentence', () => {
     expect(introduce('Cut p95 latency by 40%.', 'At Acme')).toBe('At Acme, you cut p95 latency by 40%.');
     expect(introduce('Real-time chat with WebSockets', '')).toBe('Your resume mentions Real-time chat with WebSockets.');
+  });
+});
+
+describe('job description', () => {
+  const jobDescription = 'Backend role: Golang, Kafka, PostgreSQL. Kubernetes required. JavaScript a plus.';
+
+  it('matches skills under other names', () => {
+    expect(matchJob(['Golang', 'Go', 'Postgres', 'K8s', 'Java'], profile)).toEqual({ matched: ['Go', 'Postgres'], missing: ['K8s', 'Java'] });
+  });
+  it('asks first about what the job wants, and last about the biggest gap', async () => {
+    const { graph, job } = await generateBlueprint(profile, { ...config, jobDescription }, null, log);
+    expect(job!.missing).toContain('Kubernetes');
+    expect(graph.nodes).toHaveLength(7);
+    expect(graph.nodes[0]!.sourceClaim).toMatch(/Kafka|PostgreSQL/);
+    expect(graph.nodes.at(-1)!.primaryQuestion).toMatch(/don't see on your resume/);
+    expect(claims).toContain(graph.nodes.at(-1)!.sourceClaim);
+  });
+  it('leaves the gap question out of a quick drill', async () => {
+    const { graph } = await generateBlueprint(profile, { ...config, durationMin: 10, jobDescription }, null, log);
+    expect(graph.nodes.some((n) => /not on your resume/.test(n.topic))).toBe(false);
   });
 });
 
@@ -71,6 +91,12 @@ describe('blueprint routes', () => {
     const other = await signedInResume(ctx.app);
     expect((await ctx.app.inject({ url: get, cookies: other.cookies })).statusCode).toBe(404);
     expect((await ctx.app.inject({ method: 'POST', url, cookies: other.cookies, payload: config })).statusCode).toBe(404);
+  });
+  it('stores how the resume matches the job', async () => {
+    const { resume, cookies } = await signedInResume(ctx.app);
+    const payload = { ...config, jobDescription: 'We run Go services on Kubernetes with Kafka.' };
+    const res = await ctx.app.inject({ method: 'POST', url: `/resumes/${resume.id}/blueprints`, cookies, payload });
+    expect(res.json().jobMatch).toEqual({ matched: expect.arrayContaining(['Go', 'Kafka']), missing: ['Kubernetes'] });
   });
   it('rejects durations that are not offered', async () => {
     const { resume, cookies } = await signedInResume(ctx.app);
