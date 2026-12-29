@@ -6,10 +6,15 @@ import type { Config } from './config';
 const SLOW_MS = 12_000;
 /** After a failure, how long to go straight to the faster model. */
 const COOL_DOWN_MS = 60_000;
+const QUOTA_COOL_DOWN_MS = 10 * 60_000;
+/** Pause before asking a model that was busy a moment ago. */
+const RETRY_AFTER_MS = 1_000;
 
 export class LlmError extends Error {}
 /** The model did not answer usefully, but another one might. */
 class ModelUnavailable extends LlmError {}
+/** Its request allowance is used up, which on free plans can last until the next day. */
+class OutOfQuota extends ModelUnavailable {}
 
 
 export type GenerateOptions<T extends z.ZodType> = {
@@ -86,7 +91,7 @@ export function createLlm(config: LlmConfig, fetchFn: typeof fetch = fetch): Llm
       }),
     });
     if (!res.ok) {
-      const Failure = res.status === 429 || res.status >= 500 || res.status === 404 ? ModelUnavailable : LlmError;
+      const Failure = res.status === 429 ? OutOfQuota : res.status >= 500 || res.status === 404 ? ModelUnavailable : LlmError;
       throw new Failure(`${String(body.model)} responded ${res.status}: ${(await res.text()).slice(0, 300)}`);
     }
     return res;
@@ -139,7 +144,7 @@ export function createLlm(config: LlmConfig, fetchFn: typeof fetch = fetch): Llm
      */
     generate(options) {
       const { LLM_MODEL: main, LLM_LIVE_MODEL: live } = config;
-      const order = main === live ? [main, main] : Date.now() < mainBusyUntil ? [live, main] : [main, live, main];
+      const order = main === live ? [main, main] : Date.now() < mainBusyUntil ? [live, main, live] : [main, live, main, live];
       const { timeoutMs = 45_000 } = options;
       const settled = new AbortController();
       const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), settled.signal]);
@@ -161,13 +166,14 @@ export function createLlm(config: LlmConfig, fetchFn: typeof fetch = fetch): Llm
           generateWith(model, options, signal).then(
             (result) => {
               if (settled.signal.aborted) return;
-              if (model === live && order[0] === main) mainBusyUntil = Date.now() + COOL_DOWN_MS;
+              if (model === live && order[0] === main) mainBusyUntil = Math.max(mainBusyUntil, Date.now() + COOL_DOWN_MS);
               finish(() => resolve(result));
             },
             (error: unknown) => {
               running--;
+              if (error instanceof OutOfQuota && model === main) mainBusyUntil = Date.now() + QUOTA_COOL_DOWN_MS;
               if (settled.signal.aborted || running > 0) return;
-              if (error instanceof ModelUnavailable && started < order.length) start();
+              if (error instanceof ModelUnavailable && started < order.length) slow = setTimeout(start, started > 1 ? Math.min(RETRY_AFTER_MS, timeoutMs / 10) : 0);
               else finish(() => reject(error));
             },
           );
