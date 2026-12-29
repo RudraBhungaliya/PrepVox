@@ -89,7 +89,7 @@ function Results({ session, report }: { session: SessionDto; report: EvaluationR
         <div>
           <h1 className="text-4xl font-semibold">{readinessLabel(report.overallScore)}</h1>
           <p className="text-muted mt-3">
-            {blueprint.isDrill ? 'Retry drill' : ROUND_LABELS[blueprint.roundType]} for {blueprint.targetRole}
+            {blueprint.isDrill ? 'Practice' : ROUND_LABELS[blueprint.roundType]} for {blueprint.targetRole}
           </p>
           <p className="mt-6 text-7xl font-semibold tracking-tight tabular-nums">
             {report.overallScore}
