@@ -5,11 +5,12 @@ import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Deps } from '../src/app';
 import type { Llm } from '../src/llm';
+import { allowedOrigin } from '../src/routes/sessions';
 import { createDeepgram } from '../src/voice';
 import { signedInResume, testApp } from './helpers';
 
 let ctx: Awaited<ReturnType<typeof testApp>>;
-afterEach(() => ctx.app.close());
+afterEach(() => ctx?.app.close());
 
 async function setup(overrides: Partial<Deps> = {}) {
   ctx = await testApp(overrides);
@@ -219,4 +220,12 @@ describe('voice routes', () => {
     const { session, post } = await setup();
     expect((await post(`/sessions/${session.id}/voice/speak`, { text: 'Hello' })).json().error.code).toBe('VOICE_NOT_CONFIGURED');
   });
+});
+
+it('trusts other local ports only in development', () => {
+  const WEB_ORIGIN = 'https://prepvox.example';
+  const dev = (origin: string) => allowedOrigin({ NODE_ENV: 'development', WEB_ORIGIN }, origin);
+  expect([dev('http://localhost:3001'), dev(WEB_ORIGIN)]).toEqual([true, true]);
+  expect([dev('http://localhost.evil.com:80'), dev('https://evil.com')]).toEqual([false, false]);
+  expect(allowedOrigin({ NODE_ENV: 'production', WEB_ORIGIN }, 'http://localhost:3001')).toBe(false);
 });

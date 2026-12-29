@@ -13,6 +13,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app';
 import { currentUserId, requireUserId } from '../auth';
+import type { Config } from '../config';
 import { AppError, notFound } from '../errors';
 import { ReportService, toReportDto } from '../evaluation/evaluate';
 import { completeSession, isOverdue, toTurn } from '../interview/lifecycle';
@@ -30,6 +31,12 @@ type SessionWithTurns = Prisma.InterviewSessionGetPayload<{ include: typeof incl
 
 /** The closing line is spoken just after the session completes. */
 const SPEAK_AFTER_END_MS = 60_000;
+
+/** Development servers move to another port when theirs is taken, so any local one is trusted there. */
+export function allowedOrigin(config: Pick<Config, 'NODE_ENV' | 'WEB_ORIGIN'>, origin?: string): boolean {
+  if (!origin || origin === config.WEB_ORIGIN) return true;
+  return config.NODE_ENV === 'development' && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin);
+}
 
 export function toSessionDto(row: SessionWithTurns): SessionDto {
   return {
@@ -178,7 +185,7 @@ export async function sessionRoutes(app: FastifyInstance, deps: Deps) {
   app.get('/listen', { websocket: true }, async (socket, request) => {
     const query = z.object({ ticket: z.string().max(300), sampleRate: z.coerce.number().int().min(8000).max(96_000) }).safeParse(request.query);
     const { origin } = request.headers;
-    const sessionId = query.success && (!origin || origin === config.WEB_ORIGIN) ? verifyTicket(query.data.ticket, config.SESSION_SECRET) : null;
+    const sessionId = query.success && allowedOrigin(config, origin) ? verifyTicket(query.data.ticket, config.SESSION_SECRET) : null;
     if (!query.success || !sessionId || !voice) return socket.close(1008);
     const session = await db.interviewSession.findUnique({ where: { id: sessionId }, include: { blueprint: true } });
     if (!session || (session.status !== 'CREATED' && session.status !== 'LIVE') || isOverdue(session)) return socket.close(1008);
@@ -218,7 +225,7 @@ export async function sessionRoutes(app: FastifyInstance, deps: Deps) {
     });
 
     const { origin } = request.headers;
-    if (origin && origin !== config.WEB_ORIGIN) return reject('This page is not allowed to connect.');
+    if (!allowedOrigin(config, origin)) return reject('This page is not allowed to connect.');
     const { ticket } = z.object({ ticket: z.string().max(300).catch('') }).parse(request.query);
     const sessionId = verifyTicket(ticket, config.SESSION_SECRET);
     if (!sessionId) return reject('This link has expired. Reload the page.');
