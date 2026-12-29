@@ -84,7 +84,8 @@ function scoreAnswer({ node, answer }: Answered): Scored {
   const claimTerms = [...new Set((node.sourceClaim.match(/[\p{L}\p{N}][\p{L}\p{N}.+#-]{3,}/gu) ?? []).map((t) => t.replace(/[.-]+$/, '')))];
   const covered = claimTerms.length ? claimTerms.filter((t) => mentions(answer, t)).length / claimTerms.length : 0;
   const claimHasMetric = hasMetric(node.sourceClaim);
-  const consistency = clamp(
+  // An answer that never touches the claim cannot back it up, however good it sounds.
+  const consistency = covered === 0 ? clamp(10 + substance * 20) : clamp(
     15 + substance * (15 + Math.min(1, covered * 2) * 25 + cap(has.ownership, 2) * 8 + (claimHasMetric ? cap(has.measure, 2) * 10 + (has.number ? 8 : 0) : 20)),
   );
   const score = clamp(depth * 0.45 + consistency * 0.3 + clarity * 0.25);
@@ -97,6 +98,7 @@ function scoreAnswer({ node, answer }: Answered): Scored {
     has.ownership > 0 && 'You were clear about what you did yourself.',
   ].filter((x): x is string => Boolean(x));
   const missing = [
+    covered === 0 && words >= 40 && 'You did not mention the work this question was about.',
     words < 40 && 'The answer was too short to judge. Aim for 60 to 90 seconds.',
     has.tradeoff === 0 && node.kind !== 'behavioral' && 'No alternative or trade-off was mentioned.',
     claimHasMetric && has.measure === 0 && 'You did not say how the number on your resume was measured.',
