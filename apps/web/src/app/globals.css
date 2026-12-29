@@ -1,0 +1,64 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: var(--font-ui), ui-sans-serif, system-ui, sans-serif;
+  --font-doc: var(--font-document), ui-serif, Georgia, serif;
+
+  --color-ground: #f2f5f1;
+  --color-surface: #ffffff;
+  --color-ink: #17211c;
+  --color-muted: #566259;
+  --color-line: #d3dad3;
+  --color-pine: #1d4a38;
+  --color-pine-deep: #143528;
+  --color-marker: #e5f06b;
+  --color-alert: #9c3323;
+  --color-room: #111814;
+  --color-room-line: #2a362f;
+  --color-room-muted: #9aa99f;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+  body {
+    @apply bg-ground text-ink font-sans antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-pine);
+    outline-offset: 2px;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  /* A resume line marked up by an interviewer. */
+  .marked {
+    background: linear-gradient(transparent 12%, var(--color-marker) 12%, var(--color-marker) 90%, transparent 90%);
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    padding-inline: 0.15em;
+  }
+  .field {
+    @apply border-line bg-surface placeholder:text-muted/70 w-full rounded-md border px-3 py-2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
