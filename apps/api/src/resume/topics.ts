@@ -21,10 +21,12 @@ const TOPICS: Topic[] = [
   { label: 'Observability', terms: ['Prometheus', 'Grafana', 'Datadog', 'monitoring', 'tracing', 'alerting', 'OpenTelemetry'] },
 ];
 
+const GENERIC = ['API', 'APIs', 'REST', 'SQL', 'LLM', 'LLMs', 'RAG', 'CNN', 'LCP', 'ETL'];
+
 /** Proper technology names, used to recognise a stack that is only mentioned in prose. */
 export const KNOWN_TECH = [
   'JavaScript', 'TypeScript', 'Python', 'Java', 'Go', 'Rust', 'C++', 'Ruby',
-  ...TOPICS.flatMap((t) => t.terms).filter((term) => /[A-Z]/.test(term) && !['API', 'APIs', 'REST', 'SQL', 'LLMs'].includes(term)),
+  ...TOPICS.flatMap((t) => t.terms).filter((term) => /[A-Z]/.test(term) && !GENERIC.includes(term)),
 ];
 
 export function topicOf(text: string): { label: string; term: string } | null {
@@ -39,7 +41,7 @@ export function topicOf(text: string): { label: string; term: string } | null {
 export function rankTopics(lines: string[]): string[] {
   return TOPICS.map((topic) => {
     const hits = lines.filter((l) => topic.terms.some((t) => mentions(l, t)));
-    const named = topic.terms.filter((t) => /^[A-Z]/.test(t) && lines.some((l) => mentions(l, t))).slice(0, 2);
+    const named = topic.terms.filter((t) => /^[A-Z]/.test(t) && !GENERIC.includes(t) && lines.some((l) => mentions(l, t))).slice(0, 2);
     return { label: named.length ? `${topic.label} (${named.join(', ')})` : topic.label, count: hits.length };
   })
     .filter((t) => t.count > 0)
