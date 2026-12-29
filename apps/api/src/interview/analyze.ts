@@ -58,9 +58,10 @@ export function analyzeAnswer(text: string, node: QuestionNode): AnswerAnalysis 
   const quality = words < 25 || detail <= 1 ? 'vague' : words >= 50 && detail >= 4 ? 'strong' : 'adequate';
 
   const buzzword = reasoning > 1 ? null : (BUZZWORDS.find((b) => mentions(text, b)) ?? null);
-  return { intent, quality, buzzword, offTopic: intent === 'answer' && words >= 15 && isOffTopic(text, node) };
+  return { intent, quality, buzzword, offTopic: intent === 'answer' && words >= 15 && node.kind !== 'behavioral' && node.kind !== 'experience' && isOffTopic(text, node) };
 }
 
+/** Not used for questions about people and teamwork, where good answers share few words with the question. */
 function isOffTopic(text: string, node: QuestionNode): boolean {
   if (WORK.test(text) || topicOf(text)) return false;
   const expected = new Set(terms([node.sourceClaim, node.primaryQuestion, node.topic, ...node.rubricCriteria].join(' ')));

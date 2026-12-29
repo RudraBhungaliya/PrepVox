@@ -176,7 +176,7 @@ export function createLlm(config: LlmConfig, fetchFn: typeof fetch = fetch): Llm
       });
     },
 
-    async *stream(prompt, { firstTokenMs = 5_000 } = {}) {
+    async *stream(prompt, { firstTokenMs = 3_500 } = {}) {
       const abort = new AbortController();
       const firstToken = setTimeout(() => abort.abort(new LlmError('LLM was too slow to start.')), firstTokenMs);
       const overall = setTimeout(() => abort.abort(new LlmError('LLM stream timed out.')), 20_000);
