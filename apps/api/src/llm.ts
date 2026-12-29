@@ -2,17 +2,15 @@ import type { Prompt } from '@prepvox/shared';
 import { z } from 'zod';
 import type { Config } from './config';
 
+/** How long to wait for the main model before asking the other one too. */
+const SLOW_MS = 12_000;
 /** After a failure, how long to go straight to the faster model. */
 const COOL_DOWN_MS = 60_000;
 
 export class LlmError extends Error {}
 /** The model did not answer usefully, but another one might. */
 class ModelUnavailable extends LlmError {}
-/** Not worth starting another attempt with less time than this. */
-const MIN_ATTEMPT_MS = 20;
 
-const isUnavailable = (error: unknown) =>
-  error instanceof ModelUnavailable || (error instanceof DOMException && error.name === 'TimeoutError');
 
 export type GenerateOptions<T extends z.ZodType> = {
   name: string;
@@ -94,8 +92,7 @@ export function createLlm(config: LlmConfig, fetchFn: typeof fetch = fetch): Llm
     return res;
   }
 
-  async function generateWith<T extends z.ZodType>(model: string, { name, prompt, schema }: GenerateOptions<T>, timeoutMs: number): Promise<z.output<T>> {
-    const signal = AbortSignal.timeout(timeoutMs);
+  async function generateWith<T extends z.ZodType>(model: string, { name, prompt, schema }: GenerateOptions<T>, signal: AbortSignal): Promise<z.output<T>> {
     const messages = [
       { role: 'system', content: prompt.system },
       { role: 'user', content: prompt.user },
@@ -136,24 +133,47 @@ export function createLlm(config: LlmConfig, fetchFn: typeof fetch = fetch): Llm
   }
 
   return {
-    /** Uses the main model, or the live one while the main one is busy. Either can cover for the other. */
-    async generate(options) {
+    /**
+     * Asks the main model, and the live one as well if the main one fails or is slow. The first
+     * good reply wins. After trouble, the live model goes first for a while.
+     */
+    generate(options) {
       const { LLM_MODEL: main, LLM_LIVE_MODEL: live } = config;
-      const deadline = Date.now() + (options.timeoutMs ?? 45_000);
-      const order = Date.now() < mainBusyUntil ? [live, main] : [main, live, main];
-      let failure: unknown;
-      for (const [i, model] of (main === live ? [main, main] : order).entries()) {
-        if (i > 0 && deadline - Date.now() < MIN_ATTEMPT_MS) break;
-        try {
-          // The first attempt leaves enough time for another model to finish.
-          return await generateWith(model, options, Math.max(1, Math.round((deadline - Date.now()) * (i === 0 ? 0.6 : 1))));
-        } catch (error) {
-          if (!isUnavailable(error)) throw error;
-          failure = error;
-          if (model === main) mainBusyUntil = Date.now() + COOL_DOWN_MS;
-        }
-      }
-      throw failure;
+      const order = main === live ? [main, main] : Date.now() < mainBusyUntil ? [live, main] : [main, live, main];
+      const { timeoutMs = 45_000 } = options;
+      const settled = new AbortController();
+      const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), settled.signal]);
+
+      return new Promise<z.output<typeof options.schema>>((resolve, reject) => {
+        let started = 0;
+        let running = 0;
+        let slow: ReturnType<typeof setTimeout> | undefined;
+        const finish = (settle: () => void) => {
+          clearTimeout(slow);
+          settle();
+          settled.abort();
+        };
+        const start = () => {
+          clearTimeout(slow);
+          const model = order[started++]!;
+          running++;
+          if (started === 1 && main !== live) slow = setTimeout(start, Math.min(SLOW_MS, timeoutMs * 0.4));
+          generateWith(model, options, signal).then(
+            (result) => {
+              if (settled.signal.aborted) return;
+              if (model === live && order[0] === main) mainBusyUntil = Date.now() + COOL_DOWN_MS;
+              finish(() => resolve(result));
+            },
+            (error: unknown) => {
+              running--;
+              if (settled.signal.aborted || running > 0) return;
+              if (error instanceof ModelUnavailable && started < order.length) start();
+              else finish(() => reject(error));
+            },
+          );
+        };
+        start();
+      });
     },
 
     async *stream(prompt, { firstTokenMs = 5_000 } = {}) {
@@ -173,7 +193,7 @@ export function createLlm(config: LlmConfig, fetchFn: typeof fetch = fetch): Llm
           abort.signal,
         );
         const res = await open(config.LLM_LIVE_MODEL).catch((error: unknown) => {
-          if (isUnavailable(error) && config.LLM_MODEL !== config.LLM_LIVE_MODEL) return open(config.LLM_MODEL);
+          if (error instanceof ModelUnavailable && config.LLM_MODEL !== config.LLM_LIVE_MODEL) return open(config.LLM_MODEL);
           throw error;
         });
         if (!res.body) throw new LlmError('LLM returned an empty stream.');
