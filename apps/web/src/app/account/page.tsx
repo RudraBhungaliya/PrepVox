@@ -8,8 +8,8 @@ import { api } from '@/lib/api';
 import { useAction, useLoad } from '@/lib/hooks';
 
 const load = async () => {
-  const [me, resumes, { passwordReset }] = await Promise.all([api.me(), api.resumes(), api.capabilities()]);
-  return { email: me.email, resumes, passwordReset };
+  const [me, resumes, capabilities] = await Promise.all([api.me(), api.resumes(), api.capabilities()]);
+  return { ...me, resumes, canEmail: capabilities.email };
 };
 
 export default function AccountPage() {
@@ -21,7 +21,7 @@ export default function AccountPage() {
         <LoadState error={error} reload={reload} label="Loading your account" />
       ) : (
         <div className="space-y-12">
-          {data.email ? <SignedIn email={data.email} onChange={reload} /> : <SignIn hasWork={data.resumes.length > 0} canReset={data.passwordReset} onChange={reload} />}
+          {data.email ? <SignedIn email={data.email} unconfirmed={data.canEmail && !data.verified} onChange={reload} /> : <SignIn hasWork={data.resumes.length > 0} canReset={data.canEmail} onChange={reload} />}
           {data.resumes.length > 0 && <Resumes resumes={data.resumes} onChange={reload} />}
           {data.email && <ChangePassword />}
           {(data.email || data.resumes.length > 0) && <Export />}
@@ -32,13 +32,14 @@ export default function AccountPage() {
   );
 }
 
-function SignedIn({ email, onChange }: { email: string; onChange: () => void }) {
+function SignedIn({ email, unconfirmed, onChange }: { email: string; unconfirmed: boolean; onChange: () => void }) {
   const { busy, error, run } = useAction();
   return (
     <section className="space-y-4">
       <p>
-        Signed in as <strong>{email}</strong>
+        Signed in as <strong className="break-words">{email}</strong>
       </p>
+      {unconfirmed && <ConfirmEmail />}
       <div className="flex flex-wrap gap-x-6 gap-y-3">
         <Button variant="secondary" disabled={busy} onClick={() => run(async () => { await api.logout(); onChange(); })}>
           Sign out
@@ -49,6 +50,22 @@ function SignedIn({ email, onChange }: { email: string; onChange: () => void }) 
       </div>
       {error && <ErrorNote>{error}</ErrorNote>}
     </section>
+  );
+}
+
+function ConfirmEmail() {
+  const [sent, setSent] = useState(false);
+  const { busy, error, run } = useAction();
+  return (
+    <div className="space-y-3">
+      <Notice>{sent ? 'A new link is on its way.' : 'Open the link we emailed you to confirm this address, so you can always get back in.'}</Notice>
+      {!sent && (
+        <Button variant="quiet" className="py-0!" disabled={busy} onClick={() => run(async () => { await api.resendVerification(); setSent(true); })}>
+          Send the link again
+        </Button>
+      )}
+      {error && <ErrorNote>{error}</ErrorNote>}
+    </div>
   );
 }
 

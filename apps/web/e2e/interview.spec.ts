@@ -215,7 +215,7 @@ test('opening the report of an unfinished interview offers a way back to it', as
 
 test('pages fit a phone, and bad input is explained', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 760 });
-  for (const path of ['/', '/start', '/history', '/account', '/reset']) {
+  for (const path of ['/', '/start', '/history', '/account', '/reset', '/verify']) {
     await page.goto(path);
     await expect(page.locator('h1')).toBeVisible();
     for (const width of [375, 320]) {

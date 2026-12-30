@@ -1,6 +1,6 @@
 'use client';
 
-import { KIND_LABELS, PRACTICE_DURATION_MIN, PRACTICE_QUESTIONS, ROUND_LABELS, STRONG_FROM, WEAK_BELOW, type ClaimProgress, type Progress, type SessionSummary } from '@prepvox/shared';
+import { KIND_LABELS, PRACTICE_DURATION_MIN, PRACTICE_QUESTIONS, ROUND_LABELS, SESSIONS_PER_PAGE, STRONG_FROM, WEAK_BELOW, type ClaimProgress, type Progress, type SessionSummary } from '@prepvox/shared';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -38,17 +38,38 @@ export default function ProgressPage() {
               <Claims claims={data.claims} />
             </>
           )}
-          <section>
-            <h2 className="mb-4 text-2xl font-semibold">Interviews</h2>
-            <ul className="divide-line border-line divide-y border-y">
-              {data.sessions.map((session) => (
-                <Row key={session.id} session={session} onChange={reload} />
-              ))}
-            </ul>
-          </section>
+          <Interviews first={data.sessions} onChange={reload} />
         </div>
       )}
     </Page>
+  );
+}
+
+function Interviews({ first, onChange }: { first: SessionSummary[]; onChange: () => void }) {
+  const [sessions, setSessions] = useState(first);
+  const [more, setMore] = useState(first.length === SESSIONS_PER_PAGE);
+  const { busy, error, run } = useAction();
+  const loadMore = () =>
+    run(async () => {
+      const next = await api.sessions(sessions.at(-1)!.id);
+      setSessions([...sessions, ...next]);
+      setMore(next.length === SESSIONS_PER_PAGE);
+    });
+  return (
+    <section>
+      <h2 className="mb-4 text-2xl font-semibold">Interviews</h2>
+      <ul className="divide-line border-line divide-y border-y">
+        {sessions.map((session) => (
+          <Row key={session.id} session={session} onChange={onChange} />
+        ))}
+      </ul>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {more && (
+        <Button variant="quiet" className="mt-2" disabled={busy} onClick={loadMore}>
+          Show older interviews
+        </Button>
+      )}
+    </section>
   );
 }
 
