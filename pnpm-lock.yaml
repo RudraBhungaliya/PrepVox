@@ -53,6 +53,9 @@ importers:
       mammoth:
         specifier: ^1.13.1
         version: 1.13.1
+      nodemailer:
+        specifier: ^11.4.1
+        version: 11.4.1
       unpdf:
         specifier: ^3.1.1
         version: 3.1.1
@@ -1861,6 +1864,10 @@ packages:
         optional: true
       sass:
         optional: true
+
+  nodemailer@11.4.1:
+    resolution: {integrity: sha512-Vfj6SpGMgdMBoWm9YD3Z90aNNc8Aln5fUYFeaBebKzcAsgTJ1oBqqW/QqtQOHVbBlyMkl+6W/1ms2B7tz7K+zg==}
+    engines: {node: '>=20.0.0'}
 
   obug@3.0.0:
     resolution: {integrity: sha512-5vvB5+W7ePv+p3uqxi+RcW1XAzLW0/hxt3/4X4Lc4qHudzOhmBiBwOY6DRob4WnanAEGvNcLjF+KNOufrUoEQw==}
@@ -3828,6 +3835,8 @@ snapshots:
       - '@next/safe-image-optimization-wasm32'
       - '@types/node'
       - babel-plugin-macros
+
+  nodemailer@11.4.1: {}
 
   obug@3.0.0: {}
 

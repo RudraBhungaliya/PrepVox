@@ -6,13 +6,14 @@ import type { PrismaClient } from '@prepvox/db';
 import { MAX_RESUME_BYTES, type Capabilities } from '@prepvox/shared';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { ZodError } from 'zod';
-import { currentUserId } from './auth';
+import { currentUserId, identifyUsers } from './auth';
 import type { Config } from './config';
 import { AppError, tooMany } from './errors';
 import { ReportService } from './evaluation/evaluate';
 import type { LiveStore } from './interview/store';
 import { startSweeping } from './interview/sweep';
 import type { Llm } from './llm';
+import type { Mailer } from './mailer';
 import { accountRoutes } from './routes/account';
 import { blueprintRoutes } from './routes/blueprints';
 import { progressRoutes } from './routes/progress';
@@ -26,6 +27,7 @@ export type Deps = {
   llm: Llm | null;
   voice: VoiceProvider | null;
   store: LiveStore;
+  mailer: Mailer | null;
 };
 
 export async function buildApp(deps: Deps, options: FastifyServerOptions = {}): Promise<FastifyInstance> {
@@ -54,6 +56,7 @@ export async function buildApp(deps: Deps, options: FastifyServerOptions = {}): 
   );
 
   await app.register(cookie, { secret: deps.config.SESSION_SECRET });
+  identifyUsers(app, deps.db);
   await app.register(rateLimit, {
     max: 200,
     timeWindow: '1 minute',
@@ -71,6 +74,7 @@ export async function buildApp(deps: Deps, options: FastifyServerOptions = {}): 
     llm: deps.llm !== null,
     stt: deps.voice ? 'deepgram' : 'browser',
     tts: deps.voice ? 'deepgram' : 'browser',
+    passwordReset: deps.mailer !== null,
   }));
   const reports = new ReportService(deps.db, deps.llm, app.log);
   app.addHook('onClose', () => reports.drain());

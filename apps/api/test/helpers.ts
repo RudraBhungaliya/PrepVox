@@ -10,7 +10,7 @@ if (!url) throw new Error('Set TEST_DATABASE_URL to a migrated Postgres database
 export async function testApp(overrides: Partial<Deps> = {}) {
   const config = loadConfig({ DATABASE_URL: url, NODE_ENV: 'test' });
   const db = createDb(url!);
-  const app = await buildApp({ config, db, llm: null, voice: null, store: createMemoryStore(), ...overrides });
+  const app = await buildApp({ config, db, llm: null, voice: null, mailer: null, store: createMemoryStore(), ...overrides });
   app.addHook('onClose', () => db.$disconnect());
   return { app, db };
 }
