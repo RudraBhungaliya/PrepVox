@@ -81,4 +81,11 @@ DATABASE_URL=postgresql://prepvox:prepvox@localhost:5432/prepvox_test pnpm --fil
 
 ## Deploying
 
-Run `pnpm build`, then `pnpm start` in `apps/api` and `apps/web`. In production, set `NODE_ENV=production`, `SESSION_SECRET`, `COOKIE_SECURE=true`, `WEB_ORIGIN`, `API_URL` and a `wss://` address for `NEXT_PUBLIC_WS_URL` (read at build time). Run one API instance: it tracks open interviews and rate limits in memory.
+Run `pnpm build`, then `pnpm start` in `apps/api` and `apps/web`. In production:
+
+- Set `NODE_ENV=production`, `SESSION_SECRET`, `COOKIE_SECURE=true` and `WEB_ORIGIN`.
+- Set `API_URL` and a `wss://` address for `NEXT_PUBLIC_WS_URL` before building, as both are fixed at build time.
+- Put a reverse proxy with HTTPS in front, and list it in `TRUST_PROXY` so rate limits apply to each visitor.
+- Run one API instance: it tracks open interviews and rate limits in memory.
+
+`GET /health` on the API answers once the database is reachable. Every five minutes, and at startup, the API closes interviews that were left open and writes any reports a restart interrupted.
