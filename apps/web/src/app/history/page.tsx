@@ -42,7 +42,7 @@ export default function ProgressPage() {
             <h2 className="mb-4 text-2xl font-semibold">Interviews</h2>
             <ul className="divide-line border-line divide-y border-y">
               {data.sessions.map((session) => (
-                <Row key={session.id} session={session} />
+                <Row key={session.id} session={session} onChange={reload} />
               ))}
             </ul>
           </section>
@@ -164,20 +164,45 @@ function Claims({ claims }: { claims: ClaimProgress[] }) {
   );
 }
 
-function Row({ session }: { session: SessionSummary }) {
+function Row({ session, onChange }: { session: SessionSummary; onChange: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const { busy, error, run } = useAction();
   const done = session.status === 'COMPLETED';
   const status = session.overallScore !== null ? `${session.overallScore}/100` : { CREATED: 'Not started', LIVE: 'In progress', COMPLETED: 'View report', FAILED: 'Did not finish' }[session.status];
   return (
-    <li>
-      <Link href={`/${done ? 'report' : 'interview'}/${session.id}`} className="hover:text-pine flex items-baseline justify-between gap-4 py-4">
-        <span>
-          <span className="block font-medium">{session.targetRole}</span>
-          <span className="text-muted text-sm">
-            {session.isDrill ? 'Practice' : ROUND_LABELS[session.roundType]}, {new Date(session.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}
+    <li className="py-4">
+      <div className="flex items-baseline gap-4">
+        <Link href={`/${done ? 'report' : 'interview'}/${session.id}`} className="hover:text-pine flex min-w-0 flex-1 items-baseline justify-between gap-4">
+          <span>
+            <span className="block font-medium">{session.targetRole}</span>
+            <span className="text-muted text-sm">
+              {session.isDrill ? 'Practice' : ROUND_LABELS[session.roundType]}, {new Date(session.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}
+            </span>
           </span>
-        </span>
-        <span className="tabular-nums">{status}</span>
-      </Link>
+          <span className="shrink-0 tabular-nums">{status}</span>
+        </Link>
+        {session.status !== 'LIVE' && !confirming && (
+          <Button variant="quiet" className="py-0! text-sm" aria-label={`Delete the ${session.targetRole} interview`} onClick={() => setConfirming(true)}>
+            Delete
+          </Button>
+        )}
+      </div>
+      {confirming && (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          Delete its transcript and scores?
+          <Button variant="secondary" disabled={busy} onClick={() => run(async () => { await api.deleteSession(session.id); onChange(); })}>
+            Delete
+          </Button>
+          <Button variant="quiet" onClick={() => setConfirming(false)}>
+            Keep
+          </Button>
+        </div>
+      )}
+      {error && (
+        <div className="mt-3">
+          <ErrorNote>{error}</ErrorNote>
+        </div>
+      )}
     </li>
   );
 }

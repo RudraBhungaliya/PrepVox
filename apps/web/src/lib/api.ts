@@ -28,7 +28,7 @@ export class ApiError extends Error {
   }
 }
 
-const OFFLINE = 'We could not reach PrepVox. Check that the API is running, then try again.';
+const OFFLINE = 'We could not reach PrepVox. Check your connection, then try again.';
 
 export async function rawRequest(path: string, init?: RequestInit): Promise<Response> {
   let res: Response;
@@ -80,6 +80,7 @@ export const api = {
   createSession: (blueprintId: string, mode: SessionMode) =>
     request(`/blueprints/${blueprintId}/sessions`, SessionDto, json('POST', { mode })),
   session: (id: string) => request(`/sessions/${id}`, SessionDto),
+  deleteSession: async (id: string) => void (await rawRequest(`/sessions/${id}`, { method: 'DELETE' })),
   sessions: () => request('/sessions', z.array(SessionSummary)),
   progress: () => request('/progress', Progress),
   practice: () => request('/progress/practice', SessionDto, json('POST')),
