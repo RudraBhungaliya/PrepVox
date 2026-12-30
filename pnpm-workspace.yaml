@@ -5,3 +5,7 @@ allowBuilds:
   '@prisma/engines': true
   esbuild: true
   prisma: true
+# Fixes for advisories in packages the Prisma CLI pins. Remove once Prisma ships them.
+overrides:
+  effect: ^3.22.1
+  mysql2: ^3.24.7
