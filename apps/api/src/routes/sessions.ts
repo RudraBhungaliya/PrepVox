@@ -2,6 +2,7 @@ import type { Prisma } from '@prepvox/db';
 import {
   ClientMessage,
   DRILL_DURATION_MIN,
+  SESSIONS_PER_PAGE,
   QuestionGraph,
   ResumeProfile,
   SessionMode,
@@ -82,14 +83,17 @@ export async function sessionRoutes(app: FastifyInstance, deps: Deps, reports: R
     return reply.code(201).send(toSessionDto(row));
   });
 
+  /** Newest first, a page at a time. `after` is the last id of the page before. */
   app.get('/sessions', async (request): Promise<SessionSummary[]> => {
     const userId = currentUserId(request);
+    const { after } = z.object({ after: z.uuid().optional() }).parse(request.query);
     if (!userId) return [];
     const rows = await db.interviewSession.findMany({
       where: { blueprint: { resume: { userId } } },
       include: { blueprint: true, report: { select: { overallScore: true } } },
-      orderBy: { createdAt: 'desc' },
-      take: 50,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: SESSIONS_PER_PAGE,
+      ...(after && { cursor: { id: after }, skip: 1 }),
     });
     return rows.map((row) => ({
       id: row.id,
@@ -192,6 +196,11 @@ export async function sessionRoutes(app: FastifyInstance, deps: Deps, reports: R
   });
 
   const listeners = new Map<string, () => void>();
+  const connections = new Map<string, () => void>();
+  store.onClaimed((connection) => {
+    const [kind, id = ''] = connection.split(':');
+    (kind === 'live' ? connections : listeners).get(id)?.();
+  });
 
   /** Speech to text for one interview. Takes the same ticket as `/live`. */
   app.get('/listen', { websocket: true }, async (socket, request) => {
@@ -205,6 +214,8 @@ export async function sessionRoutes(app: FastifyInstance, deps: Deps, reports: R
 
     // One at a time per interview, and never far past its planned length.
     listeners.get(sessionId)?.();
+    await store.claim(`listen:${sessionId}`);
+    if (socket.readyState !== socket.OPEN) return;
     const terms = spokenTerms(ResumeProfile.parse(session.blueprint.resume.parsedJson));
     const stop = relaySpeech(socket, voice, query.data.sampleRate, terms, (session.blueprint.durationMin + 15) * 60_000);
     listeners.set(sessionId, stop);
@@ -212,8 +223,6 @@ export async function sessionRoutes(app: FastifyInstance, deps: Deps, reports: R
       if (listeners.get(sessionId) === stop) listeners.delete(sessionId);
     });
   });
-
-  const connections = new Map<string, () => void>();
 
   app.get('/live', { websocket: true }, async (socket, request) => {
     const send = (message: ServerMessage) => {
@@ -264,6 +273,7 @@ export async function sessionRoutes(app: FastifyInstance, deps: Deps, reports: R
       if (connections.get(sessionId) === takeOver) connections.delete(sessionId);
     });
 
+    await store.claim(`live:${sessionId}`);
     const opened = await InterviewRunner.open({ db, llm, store, log: request.log, onCompleted }, sessionId, send);
     if (!opened) return reject('This interview has already ended.');
     if (socket.readyState !== socket.OPEN) return;

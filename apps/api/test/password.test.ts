@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createMailer } from '../src/mailer';
-import { isResetTokenValid, mintResetToken } from '../src/reset-token';
+import { resetToken, verifyToken } from '../src/email-token';
 import { signedInResume, testApp } from './helpers';
 
 let ctx: Awaited<ReturnType<typeof testApp>>;
@@ -25,7 +25,7 @@ async function account() {
 }
 async function resetLink(email: string) {
   await post('/auth/forgot', { email });
-  const mail = await vi.waitFor(() => sent.find((m) => m.to === email) ?? expect.fail('no email yet'));
+  const mail = await vi.waitFor(() => sent.find((m) => m.to === email && m.text.includes('/reset#')) ?? expect.fail('no email yet'));
   return mail.text.match(/\/reset#(\S+)/)![1]!;
 }
 
@@ -54,7 +54,7 @@ describe('resetting a password', () => {
     const token = await resetLink(email);
     expect((await post('/auth/reset', { token, password: 'short' })).statusCode).toBe(400);
     const reset = await post('/auth/reset', { token, password: NEW });
-    expect(reset.json()).toEqual({ email });
+    expect(reset.json()).toEqual({ email, verified: true });
     expect([await emailFor(jar(reset)), await emailFor(elsewhere)]).toEqual([email, null]);
     expect((await post('/auth/reset', { token, password: OLD })).json().error.code).toBe('BAD_RESET_LINK');
     expect((await post('/auth/login', { email, password: NEW })).statusCode).toBe(200);
@@ -65,7 +65,7 @@ describe('resetting a password', () => {
     const unknown = `${randomUUID()}@example.com`;
     const answers = [await post('/auth/forgot', { email: unknown }), await post('/auth/forgot', { email })];
     expect(answers.map((r) => [r.statusCode, r.body])).toEqual([[204, ''], [204, '']]);
-    await vi.waitFor(() => expect(sent.some((m) => m.to === email)).toBe(true));
+    await vi.waitFor(() => expect(sent.some((m) => m.to === email && m.text.includes('/reset#'))).toBe(true));
     expect(sent.some((m) => m.to === unknown)).toBe(false);
   });
 
@@ -77,23 +77,23 @@ describe('resetting a password', () => {
   });
 
   it('refuses forged, borrowed and expired links', () => {
-    const user = { id: randomUUID(), authVersion: 0, passwordHash: 'a.b' };
-    const token = mintResetToken(user, 'secret', 0);
+    const user = { id: randomUUID(), email: 'a@example.com', authVersion: 0, passwordHash: 'a.b' };
+    const token = resetToken.mint(user, 'secret', 0);
     const minute = 60_000;
-    expect(isResetTokenValid(token, user, 'secret', 29 * minute)).toBe(true);
-    expect(isResetTokenValid(token, user, 'secret', 31 * minute)).toBe(false);
-    expect(isResetTokenValid(token, user, 'other', 0)).toBe(false);
-    expect(isResetTokenValid(token, { ...user, id: randomUUID() }, 'secret', 0)).toBe(false);
-    expect(isResetTokenValid(token, { ...user, passwordHash: 'c.d' }, 'secret', 0)).toBe(false);
+    expect(resetToken.isValid(token, user, 'secret', 29 * minute)).toBe(true);
+    expect(resetToken.isValid(token, user, 'secret', 31 * minute)).toBe(false);
+    expect(resetToken.isValid(token, user, 'other', 0)).toBe(false);
+    expect(resetToken.isValid(token, { ...user, id: randomUUID() }, 'secret', 0)).toBe(false);
+    expect(resetToken.isValid(token, { ...user, passwordHash: 'c.d' }, 'secret', 0)).toBe(false);
     const [id, expires, signature] = token.split('.');
-    expect(isResetTokenValid(`${id}.${Number(expires) + 60 * minute}.${signature}`, user, 'secret', 31 * minute)).toBe(false);
+    expect(resetToken.isValid(`${id}.${Number(expires) + 60 * minute}.${signature}`, user, 'secret', 31 * minute)).toBe(false);
   });
 
   it('says so when email is not set up', async () => {
     const { app } = await testApp();
     const res = await app.inject({ method: 'POST', url: '/auth/forgot', payload: { email: 'a@example.com' } });
     expect([res.statusCode, res.json().error.code]).toEqual([404, 'MAIL_NOT_CONFIGURED']);
-    expect((await app.inject({ url: '/capabilities' })).json().passwordReset).toBe(false);
+    expect((await app.inject({ url: '/capabilities' })).json().email).toBe(false);
     await app.close();
   });
 
@@ -120,6 +120,37 @@ describe('resetting a password', () => {
     expect(received).toContain('RCPT TO:<asha@example.com>');
     expect(received).toMatch(/From: PrepVox <hello@example.com>[^]*A link/);
     server.close();
+  });
+});
+
+describe('confirming an email address', () => {
+  it('works from the link sent at sign-up, in any browser', async () => {
+    const { email, here } = await account();
+    const mail = await vi.waitFor(() => sent.find((m) => m.to === email && m.text.includes('/verify#')) ?? expect.fail('no email yet'));
+    const token = mail.text.match(/\/verify#(\S+)/)![1]!;
+    const verified = async () => (await ctx.app.inject({ url: '/me', cookies: here })).json().verified;
+    expect(await verified()).toBe(false);
+    expect((await post('/auth/verify', { token: `${token}x` })).json().error.code).toBe('BAD_VERIFY_LINK');
+    expect((await post('/auth/verify', { token })).json()).toEqual({ email, verified: true });
+    expect(await verified()).toBe(true);
+  });
+
+  it('sends another link on request, but not to guests or the already confirmed', async () => {
+    const { email, here } = await account();
+    const links = () => sent.filter((m) => m.to === email && m.text.includes('/verify#')).length;
+    await vi.waitFor(() => expect(links()).toBe(1));
+    expect((await post('/auth/verify/resend', {}, here)).statusCode).toBe(204);
+    await vi.waitFor(() => expect(links()).toBe(2));
+    await ctx.db.user.update({ where: { email }, data: { verifiedAt: new Date() } });
+    expect((await post('/auth/verify/resend', {}, here)).statusCode).toBe(409);
+    expect((await post('/auth/verify/resend', {})).statusCode).toBe(401);
+  });
+
+  it('cannot use one kind of link as the other', () => {
+    const user = { id: randomUUID(), email: 'a@example.com', authVersion: 0, passwordHash: 'a.b' };
+    expect(resetToken.isValid(verifyToken.mint(user, 's'), user, 's')).toBe(false);
+    expect(verifyToken.isValid(resetToken.mint(user, 's'), user, 's')).toBe(false);
+    expect(verifyToken.isValid(verifyToken.mint(user, 's'), { ...user, email: 'b@example.com' }, 's')).toBe(false);
   });
 });
 

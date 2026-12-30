@@ -29,7 +29,7 @@ No API keys are needed to try it. Each service has a built-in fallback:
 | --- | --- | --- |
 | Language model (`LLM_API_KEY`) | Any OpenAI-compatible endpoint, Gemini by default. `LLM_MODEL` and `LLM_LIVE_MODEL` cover for each other when one is busy or out of quota (Gemini's free plan allowed 20 `gemini-3.6-flash` requests a day when tested, about two interviews) | Rules parse the resume, write questions, choose follow-ups and score answers |
 | Speech (`DEEPGRAM_API_KEY`) | Deepgram Nova-3 and Aura-2, relayed by the API so the key never reaches the browser. It is told the technologies and names on the resume, so it hears “Redis” and not “readies” | The browser's speech recognition and voices |
-| Live session cache (`REDIS_URL`) | Redis | In memory |
+| Live sessions and rate limits (`REDIS_URL`) | Redis, shared by every API instance | In memory, for one instance |
 
 The rule-based fallback is useful for development and a rough practice run. For real feedback, add an LLM key. Browser speech recognition works in Chrome, Edge and Safari; in Chrome, audio is processed by Google. Other browsers can type answers or use Deepgram.
 
@@ -60,7 +60,7 @@ packages/shared  Zod schemas, live protocol, prompts
 - **Turn-taking.** Code decides the next move (probe, redirect, move on, wrap up) from the answer and the time left. The model only phrases it. If it is slow or fails, a prepared line is used.
 - **Live connection.** The browser fetches a signed 60-second ticket and opens `/live`. Replies stream as text, and speech starts at the first full sentence. Transcripts are saved turn by turn, so a dropped connection or reload can resume.
 - **Sessions** move `CREATED → LIVE → COMPLETED`, or to `FAILED`, with each change guarded in the database.
-- **Accounts.** Visitors start as guests identified by a signed cookie. Creating an account keeps their work. Changing the password signs out every other browser. With `SMTP_URL` and `MAIL_FROM` set, a forgotten password can be reset from an emailed link. Email addresses are not verified.
+- **Accounts.** Visitors start as guests identified by a signed cookie. Creating an account keeps their work. Changing the password signs out every other browser. With `SMTP_URL` and `MAIL_FROM` set, a forgotten password can be reset from an emailed link. New accounts are also sent a link to confirm their address, which is optional.
 
 ## Development
 
@@ -86,6 +86,6 @@ Run `pnpm build`, then `pnpm start` in `apps/api` and `apps/web`. In production:
 - Set `NODE_ENV=production`, `SESSION_SECRET`, `COOKIE_SECURE=true` and `WEB_ORIGIN`.
 - Set `API_URL` and a `wss://` address for `NEXT_PUBLIC_WS_URL` before building, as both are fixed at build time.
 - Put a reverse proxy with HTTPS in front, and list it in `TRUST_PROXY` so rate limits apply to each visitor.
-- Run one API instance: it tracks open interviews and rate limits in memory.
+- To run more than one API instance, give them all the same `REDIS_URL`. They use it to share rate limits, hand over open interviews and avoid writing a report twice.
 
 `GET /health` on the API answers once the database is reachable. Every five minutes, and at startup, the API closes interviews that were left open and writes any reports a restart interrupted.

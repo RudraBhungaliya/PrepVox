@@ -11,12 +11,15 @@ import {
 import type { FastifyBaseLogger } from 'fastify';
 import { intentOf, isAttempt } from '../interview/analyze';
 import { toTurn } from '../interview/lifecycle';
+import type { LiveStore } from '../interview/store';
 import type { Llm } from '../llm';
 import { reviewInterview } from '../agents/review-graph';
 import { pacingScore, type Answered } from './rules';
 
 const DRILL_BELOW = 70;
 const MAX_DRILLS = 3;
+/** If the instance writing a report dies, another can start after this long. */
+const LOCK_SEC = 120;
 
 /**
  * Pairs each question with what was said about it, leaving out questions that got no answer.
@@ -62,11 +65,12 @@ export class ReportService {
     private readonly db: PrismaClient,
     private readonly llm: Llm | null,
     private readonly log: FastifyBaseLogger,
+    private readonly locks: Pick<LiveStore, 'lock' | 'unlock'>,
   ) {}
 
   ensure(sessionId: string): void {
     if (this.running.has(sessionId)) return;
-    const work = this.create(sessionId)
+    const work = this.createOnce(sessionId)
       .catch((err: unknown) => this.log.error({ err, sessionId }, 'report generation failed'))
       .finally(() => this.running.delete(sessionId));
     this.running.set(sessionId, work);
@@ -75,6 +79,17 @@ export class ReportService {
   /** Waits for reports in progress, so shutting down does not lose them. */
   async drain(): Promise<void> {
     await Promise.all(this.running.values());
+  }
+
+  /** Reviews cost money, so only one instance writes each report. */
+  private async createOnce(sessionId: string): Promise<void> {
+    const lock = `report:${sessionId}`;
+    if (!(await this.locks.lock(lock, LOCK_SEC))) return;
+    try {
+      await this.create(sessionId);
+    } finally {
+      await this.locks.unlock(lock);
+    }
   }
 
   private async create(sessionId: string): Promise<void> {

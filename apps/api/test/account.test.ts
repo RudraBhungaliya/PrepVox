@@ -17,7 +17,7 @@ describe('accounts', () => {
   it('keeps a guest’s work when they register, and after signing in elsewhere', async () => {
     const { resume, cookies } = await signedInResume(ctx.app);
     const who = creds();
-    expect((await send('POST', '/auth/register', cookies, who)).json()).toEqual({ email: who.email });
+    expect((await send('POST', '/auth/register', cookies, who)).json()).toEqual({ email: who.email, verified: false });
     const row = await ctx.db.user.findUniqueOrThrow({ where: { email: who.email } });
     expect(row.passwordHash).not.toContain(who.password);
 

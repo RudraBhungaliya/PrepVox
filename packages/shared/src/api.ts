@@ -12,8 +12,8 @@ export const Capabilities = z.object({
   llm: z.boolean(),
   stt: z.enum(['deepgram', 'browser']),
   tts: z.enum(['deepgram', 'browser']),
-  /** Whether the server can email a link to choose a new password. */
-  passwordReset: z.boolean(),
+  /** Whether the server can send links to reset a password or confirm an address. */
+  email: z.boolean(),
 });
 export type Capabilities = z.infer<typeof Capabilities>;
 
@@ -56,6 +56,7 @@ export const SessionDto = z.object({
 });
 export type SessionDto = z.infer<typeof SessionDto>;
 
+export const SESSIONS_PER_PAGE = 50;
 export const SessionSummary = z.object({
   id: z.string(),
   targetRole: z.string(),
@@ -127,7 +128,7 @@ export const PasswordReset = z.object({ token: z.string().max(300), password: Cr
 export type PasswordReset = z.infer<typeof PasswordReset>;
 
 /** `email` is null for a guest. */
-export const Me = z.object({ email: z.string().nullable() });
+export const Me = z.object({ email: z.string().nullable(), verified: z.boolean() });
 export type Me = z.infer<typeof Me>;
 
 export const ResumeSummary = z.object({ id: z.string(), fileName: z.string(), targetRole: z.string(), createdAt: z.string() });

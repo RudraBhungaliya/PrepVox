@@ -6,7 +6,7 @@ import type { Deps } from '../app';
 import { currentUserId, ensureUser, requireUserId, signIn, signOut } from '../auth';
 import { AppError, tooMany } from '../errors';
 import { hashPassword, verifyPassword } from '../password';
-import { RESET_TTL_MIN, isResetTokenValid, mintResetToken, resetTokenUserId } from '../reset-token';
+import { RESET_TTL_MIN, resetToken, tokenUserId, verifyToken } from '../email-token';
 
 const emailOf = (request: FastifyRequest) =>
   z.object({ email: z.string() }).safeParse(request.body).data?.email.trim().toLowerCase();
@@ -34,8 +34,8 @@ export async function accountRoutes(app: FastifyInstance, { db, config, mailer }
   };
   app.get('/me', async (request): Promise<Me> => {
     const id = currentUserId(request);
-    const user = id ? await db.user.findUnique({ where: { id }, select: { email: true } }) : null;
-    return { email: user?.email ?? null };
+    const user = id ? await db.user.findUnique({ where: { id }, select: { email: true, verifiedAt: true } }) : null;
+    return { email: user?.email ?? null, verified: Boolean(user?.verifiedAt) };
   });
 
   /** Turns the current guest into an account, keeping everything they have done. */
@@ -55,7 +55,8 @@ export async function accountRoutes(app: FastifyInstance, { db, config, mailer }
       }
       throw error;
     }
-    return { email };
+    void sendVerification(id).catch((err: unknown) => request.log.error({ err }, 'could not send a verification email'));
+    return { email, verified: false };
   });
 
   /** Signs in, bringing along anything done as a guest in this browser. */
@@ -73,7 +74,7 @@ export async function accountRoutes(app: FastifyInstance, { db, config, mailer }
       ]);
     }
     signIn(config, reply, user);
-    return { email };
+    return { email, verified: Boolean(user.verifiedAt) };
   });
 
   app.post('/auth/logout', async (request, reply) => {
@@ -113,7 +114,7 @@ export async function accountRoutes(app: FastifyInstance, { db, config, mailer }
       const user = await db.user.findUnique({ where: { email } });
       if (!user?.passwordHash) return;
       // The part after # is never sent to a server, so the token stays out of logs.
-      const link = `${config.WEB_ORIGIN}/reset#${mintResetToken(user, config.SESSION_SECRET)}`;
+      const link = `${config.WEB_ORIGIN}/reset#${resetToken.mint(user, config.SESSION_SECRET)}`;
       await mailer.send({
         to: email,
         subject: 'Choose a new PrepVox password',
@@ -126,12 +127,43 @@ export async function accountRoutes(app: FastifyInstance, { db, config, mailer }
 
   app.post('/auth/reset', { preHandler: limitAddress }, async (request, reply): Promise<Me> => {
     const { token, password } = PasswordReset.parse(request.body);
-    const id = z.uuid().safeParse(resetTokenUserId(token)).data;
+    const id = z.uuid().safeParse(tokenUserId(token)).data;
     const user = id ? await db.user.findUnique({ where: { id } }) : null;
-    if (!user || !isResetTokenValid(token, user, config.SESSION_SECRET) || !(await setPassword(user, password, reply))) {
+    if (!user || !resetToken.isValid(token, user, config.SESSION_SECRET) || !(await setPassword(user, password, reply))) {
       throw new AppError(400, 'BAD_RESET_LINK', 'This link has expired or was already used. Ask for a new one.');
     }
-    return { email: user.email };
+    // The link came by email, so the address works.
+    if (!user.verifiedAt) await db.user.update({ where: { id: user.id }, data: { verifiedAt: new Date() } });
+    return { email: user.email, verified: true };
+  });
+
+  async function sendVerification(id: string): Promise<void> {
+    const user = await db.user.findUnique({ where: { id } });
+    if (!mailer || !user?.email || user.verifiedAt) return;
+    await mailer.send({
+      to: user.email,
+      subject: 'Confirm your email for PrepVox',
+      text: `Open this link within a day to confirm your address:\n\n${config.WEB_ORIGIN}/verify#${verifyToken.mint(user, config.SESSION_SECRET)}\n\nIf you did not create a PrepVox account, you can ignore this.\n`,
+    });
+  }
+
+  app.post('/auth/verify', { preHandler: limitAddress }, async (request): Promise<Me> => {
+    const { token } = z.object({ token: z.string().max(300) }).parse(request.body);
+    const id = z.uuid().safeParse(tokenUserId(token)).data;
+    const user = id ? await db.user.findUnique({ where: { id } }) : null;
+    if (!user || !verifyToken.isValid(token, user, config.SESSION_SECRET)) {
+      throw new AppError(400, 'BAD_VERIFY_LINK', 'This link has expired or is incomplete. You can send a new one from your account page.');
+    }
+    if (!user.verifiedAt) await db.user.update({ where: { id: user.id }, data: { verifiedAt: new Date() } });
+    return { email: user.email, verified: true };
+  });
+
+  app.post('/auth/verify/resend', { config: { rateLimit: { max: 3, timeWindow: '15 minutes' } } }, async (request, reply) => {
+    const user = await db.user.findUnique({ where: { id: requireUserId(request) } });
+    if (!mailer) throw new AppError(404, 'MAIL_NOT_CONFIGURED', 'This server cannot send email.');
+    if (!user?.email || user.verifiedAt) throw new AppError(409, 'NOTHING_TO_VERIFY', 'There is no address waiting to be confirmed.');
+    await sendVerification(user.id);
+    return reply.code(204).send();
   });
 
   /** Everything stored about the user, for them to keep. */
@@ -140,6 +172,7 @@ export async function accountRoutes(app: FastifyInstance, { db, config, mailer }
       where: { id: requireUserId(request) },
       select: {
         email: true,
+        verifiedAt: true,
         name: true,
         createdAt: true,
         resumes: {
