@@ -15,8 +15,8 @@ const CONNECT_MS = 8_000;
  * Passes microphone audio to the speech service and transcripts back, so the key stays on the
  * server. Sends `{"type":"Ready"}` once audio will be heard. Returns a function that ends it.
  */
-export function relaySpeech(client: Client, voice: VoiceProvider, sampleRate: number, maxMs: number): () => void {
-  const service = voice.transcribe(sampleRate);
+export function relaySpeech(client: Client, voice: VoiceProvider, sampleRate: number, terms: string[], maxMs: number): () => void {
+  const service = voice.transcribe(sampleRate, terms);
   let lastAudio = 0;
   let over = false;
 

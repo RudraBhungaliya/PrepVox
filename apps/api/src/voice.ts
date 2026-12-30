@@ -1,11 +1,27 @@
+import type { ResumeProfile } from '@prepvox/shared';
 import type { Config } from './config';
 import { AppError } from './errors';
 
 /** Hosted speech provider. When absent, the browser's own speech APIs are used. */
 export interface VoiceProvider {
-  /** Opens a live transcription socket that takes 16-bit mono PCM. */
-  transcribe(sampleRate: number): WebSocket;
+  /** Opens a live transcription socket that takes 16-bit mono PCM. `terms` are words to listen out for. */
+  transcribe(sampleRate: number, terms: string[]): WebSocket;
   speak(text: string): Promise<{ contentType: string; audio: Buffer }>;
+}
+
+const MAX_TERMS = 40;
+/** Names that are said differently from how they are written. */
+const SAID_AS: Record<string, string> = { postgresql: 'Postgres', k8s: 'Kubernetes' };
+
+/** Names the candidate is likely to say. Without them, "Redis" can be heard as "readies". */
+export function spokenTerms(profile: ResumeProfile): string[] {
+  const terms = [
+    ...profile.projects.flatMap((p) => p.stack),
+    ...profile.skills.flatMap((g) => g.items.map((i) => i.name)),
+    ...profile.projects.map((p) => p.name),
+    ...profile.experiences.map((e) => e.company),
+  ].map((term) => term.replace(/\s*\(.*$/, '').trim());
+  return [...new Set(terms.flatMap((term) => [term, SAID_AS[term.toLowerCase()] ?? term]))].filter((term) => term.length > 1 && term.length <= 40).slice(0, MAX_TERMS);
 }
 
 export function createDeepgram(
@@ -28,7 +44,7 @@ export function createDeepgram(
     return res;
   }
   return {
-    transcribe(sampleRate) {
+    transcribe(sampleRate, terms) {
       const params = new URLSearchParams({
         model: 'nova-3',
         encoding: 'linear16',
@@ -38,6 +54,7 @@ export function createDeepgram(
         smart_format: 'true',
         endpointing: '300',
       });
+      for (const term of terms) params.append('keyterm', term);
       return openSocket(`wss://api.deepgram.com/v1/listen?${params}`, ['token', key]);
     },
     async speak(text) {
