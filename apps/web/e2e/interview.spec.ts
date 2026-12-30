@@ -111,6 +111,16 @@ test('typed interview, from resume to report, drill and progress', async ({ page
   await typeAnswer(page, ANSWER);
   await endInterview(page);
   await expect(page.getByText(/^Your answer (went|scored)/)).toBeVisible();
+  await expect(page).toHaveTitle('Your report | PrepVox');
+  await page.getByText('Full transcript').click();
+  await expect(page.locator('details').getByText(ANSWER)).toBeVisible();
+
+  await page.goto('/history');
+  const interviews = page.getByRole('link', { name: /Practice, / });
+  const before = await interviews.count();
+  await page.getByRole('button', { name: /^Delete the/ }).first().click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(interviews).toHaveCount(before - 1);
 });
 
 test('spoken interview, hands-free and push to talk', async ({ page }) => {
@@ -192,12 +202,24 @@ test('account keeps work after cookies are cleared, and can be deleted', async (
   await expect(page.getByText('Create an account')).toBeVisible();
 });
 
+test('opening the report of an unfinished interview offers a way back to it', async ({ page }) => {
+  await buildInterview(page);
+  await page.getByRole('button', { name: 'Type my answers' }).click();
+  await expect(page.getByRole('button', { name: 'Join the interview' })).toBeVisible();
+  await page.goto(page.url().replace('/interview/', '/report/'));
+  await page.getByRole('link', { name: 'Go to the interview' }).click();
+  await expect(page.getByRole('button', { name: 'Join the interview' })).toBeVisible();
+});
+
 test('pages fit a phone, and bad input is explained', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 760 });
   for (const path of ['/', '/start', '/history', '/account', '/reset']) {
     await page.goto(path);
     await expect(page.locator('h1')).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0);
+    for (const width of [375, 320]) {
+      await page.setViewportSize({ width, height: 760 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${path} at ${width}`).toBeLessThanOrEqual(0);
+    }
   }
   await page.goto('/start');
   await page.getByLabel('Resume file').setInputFiles({ name: 'resume.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') });
