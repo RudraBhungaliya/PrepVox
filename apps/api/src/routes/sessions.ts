@@ -3,6 +3,7 @@ import {
   ClientMessage,
   DRILL_DURATION_MIN,
   QuestionGraph,
+  ResumeProfile,
   SessionMode,
   type ReportState,
   type ServerMessage,
@@ -20,6 +21,7 @@ import { completeSession, isOverdue, toTurn } from '../interview/lifecycle';
 import { relaySpeech } from '../interview/listen';
 import { InterviewRunner } from '../interview/runner';
 import { mintTicket, verifyTicket } from '../interview/ticket';
+import { spokenTerms } from '../voice';
 import { toBlueprintDto } from './blueprints';
 import { EXPENSIVE, IdParams } from './resumes';
 
@@ -197,13 +199,14 @@ export async function sessionRoutes(app: FastifyInstance, deps: Deps, reports: R
     const { origin } = request.headers;
     const sessionId = query.success && allowedOrigin(config, origin) ? verifyTicket(query.data.ticket, config.SESSION_SECRET) : null;
     if (!query.success || !sessionId || !voice) return socket.close(1008);
-    const session = await db.interviewSession.findUnique({ where: { id: sessionId }, include: { blueprint: true } });
+    const session = await db.interviewSession.findUnique({ where: { id: sessionId }, include: { blueprint: { include: { resume: { select: { parsedJson: true } } } } } });
     if (!session || (session.status !== 'CREATED' && session.status !== 'LIVE') || isOverdue(session)) return socket.close(1008);
     if (socket.readyState !== socket.OPEN) return;
 
     // One at a time per interview, and never far past its planned length.
     listeners.get(sessionId)?.();
-    const stop = relaySpeech(socket, voice, query.data.sampleRate, (session.blueprint.durationMin + 15) * 60_000);
+    const terms = spokenTerms(ResumeProfile.parse(session.blueprint.resume.parsedJson));
+    const stop = relaySpeech(socket, voice, query.data.sampleRate, terms, (session.blueprint.durationMin + 15) * 60_000);
     listeners.set(sessionId, stop);
     socket.on('close', () => {
       if (listeners.get(sessionId) === stop) listeners.delete(sessionId);

@@ -250,6 +250,9 @@ describe('voice routes', () => {
       await vi.waitFor(() => expect(got).toEqual(['{"type":"Ready"}']));
       expect(seen.protocols).toContain('secret');
       expect(seen.url).toContain('sample_rate=48000');
+      const terms = new URL(seen.url, 'http://x').searchParams.getAll('keyterm');
+      expect(terms).toEqual(expect.arrayContaining(['Redis', 'Kafka', 'PostgreSQL', 'AWS', 'Finlytics']));
+      expect(new Set(terms).size).toBe(terms.length);
       socket.send(Buffer.alloc(320));
       socket.send('{"type":"Configure"}');
       await vi.waitFor(() => expect(got[1]).toContain('320 bytes'));
