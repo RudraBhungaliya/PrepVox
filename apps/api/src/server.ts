@@ -3,6 +3,7 @@ import { buildApp } from './app';
 import { loadConfig } from './config';
 import { createMemoryStore, createRedisStore } from './interview/store';
 import { createLlm } from './llm';
+import { createMailer } from './mailer';
 import { createDeepgram } from './voice';
 
 const config = loadConfig();
@@ -11,7 +12,7 @@ const store = config.REDIS_URL
   ? createRedisStore(config.REDIS_URL, (err) => console.error('Redis error:', err.message))
   : createMemoryStore();
 const app = await buildApp(
-  { config, db, store, llm: createLlm(config), voice: createDeepgram(config) },
+  { config, db, store, llm: createLlm(config), voice: createDeepgram(config), mailer: createMailer(config) },
   // The socket URL carries a ticket, so leave query strings out of the logs.
   { logger: { serializers: { req: (req) => ({ method: req.method, url: req.url?.split('?')[0] }) } } },
 );

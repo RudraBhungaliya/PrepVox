@@ -2,14 +2,14 @@
 
 import type { ResumeSummary } from '@prepvox/shared';
 import Link from 'next/link';
-import { useId, useState } from 'react';
-import { Button, Choices, ErrorNote, LoadState, Page } from '@/components/ui';
+import { useState } from 'react';
+import { Button, Choices, ErrorNote, Input, LoadState, Notice, Page } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAction, useLoad } from '@/lib/hooks';
 
 const load = async () => {
-  const [me, resumes] = await Promise.all([api.me(), api.resumes()]);
-  return { email: me.email, resumes };
+  const [me, resumes, { passwordReset }] = await Promise.all([api.me(), api.resumes(), api.capabilities()]);
+  return { email: me.email, resumes, passwordReset };
 };
 
 export default function AccountPage() {
@@ -21,8 +21,10 @@ export default function AccountPage() {
         <LoadState error={error} reload={reload} label="Loading your account" />
       ) : (
         <div className="space-y-12">
-          {data.email ? <SignedIn email={data.email} onChange={reload} /> : <SignIn hasWork={data.resumes.length > 0} onChange={reload} />}
+          {data.email ? <SignedIn email={data.email} onChange={reload} /> : <SignIn hasWork={data.resumes.length > 0} canReset={data.passwordReset} onChange={reload} />}
           {data.resumes.length > 0 && <Resumes resumes={data.resumes} onChange={reload} />}
+          {data.email && <ChangePassword />}
+          {(data.email || data.resumes.length > 0) && <Export />}
           {(data.email || data.resumes.length > 0) && <DeleteAll needsPassword={data.email !== null} onChange={reload} />}
         </div>
       )}
@@ -37,15 +39,82 @@ function SignedIn({ email, onChange }: { email: string; onChange: () => void }) 
       <p>
         Signed in as <strong>{email}</strong>
       </p>
-      <Button variant="secondary" disabled={busy} onClick={() => run(async () => { await api.logout(); onChange(); })}>
-        Sign out
-      </Button>
+      <div className="flex flex-wrap gap-x-6 gap-y-3">
+        <Button variant="secondary" disabled={busy} onClick={() => run(async () => { await api.logout(); onChange(); })}>
+          Sign out
+        </Button>
+        <Button variant="quiet" disabled={busy} onClick={() => run(async () => { await api.logout(true); onChange(); })}>
+          Sign out of every browser
+        </Button>
+      </div>
       {error && <ErrorNote>{error}</ErrorNote>}
     </section>
   );
 }
 
-function SignIn({ hasWork, onChange }: { hasWork: boolean; onChange: () => void }) {
+function ChangePassword() {
+  const [open, setOpen] = useState(false);
+  const [done, setDone] = useState(false);
+  const [current, setCurrent] = useState('');
+  const [password, setPassword] = useState('');
+  const { busy, error, run } = useAction();
+  return (
+    <section className="border-line border-t pt-8">
+      <h2 className="text-2xl font-semibold">Password</h2>
+      <p className="text-muted my-3">Changing it signs you out of every other browser.</p>
+      {done && (
+        <div role="status" className="mb-4">
+          <Notice>Your password has been changed.</Notice>
+        </div>
+      )}
+      {!open ? (
+        <Button variant="secondary" onClick={() => { setOpen(true); setDone(false); }}>
+          Change password
+        </Button>
+      ) : (
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(async () => {
+              await api.changePassword({ current, password });
+              setCurrent('');
+              setPassword('');
+              setOpen(false);
+              setDone(true);
+            });
+          }}
+        >
+          <Input label="Current password" type="password" autoComplete="current-password" value={current} onChange={setCurrent} />
+          <Input label="New password, at least 10 characters" type="password" autoComplete="new-password" minLength={10} value={password} onChange={setPassword} />
+          {error && <ErrorNote>{error}</ErrorNote>}
+          <div className="flex gap-4">
+            <Button type="submit" disabled={busy}>
+              Save password
+            </Button>
+            <Button variant="quiet" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function Export() {
+  return (
+    <section className="border-line border-t pt-8">
+      <h2 className="text-2xl font-semibold">Your data</h2>
+      <p className="text-muted my-3">Everything we store about you, as a JSON file: resumes, questions, transcripts and reports.</p>
+      <a href="/api/me/export" download className="border-line bg-surface hover:border-pine inline-flex rounded-md border px-5 py-2.5 font-medium transition-colors">
+        Download my data
+      </a>
+    </section>
+  );
+}
+
+function SignIn({ hasWork, canReset, onChange }: { hasWork: boolean; canReset: boolean; onChange: () => void }) {
   const [mode, setMode] = useState<'register' | 'login'>('register');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -81,9 +150,16 @@ function SignIn({ hasWork, onChange }: { hasWork: boolean; onChange: () => void 
       <Input label="Email" type="email" autoComplete="email" value={email} onChange={setEmail} />
       <Input label={creating ? 'Password, at least 10 characters' : 'Password'} type="password" autoComplete={creating ? 'new-password' : 'current-password'} minLength={creating ? 10 : 1} value={password} onChange={setPassword} />
       {error && <ErrorNote>{error}</ErrorNote>}
-      <Button type="submit" disabled={busy}>
-        {creating ? 'Create account' : 'Sign in'}
-      </Button>
+      <div className="flex flex-wrap items-center gap-6">
+        <Button type="submit" disabled={busy}>
+          {creating ? 'Create account' : 'Sign in'}
+        </Button>
+        {!creating && canReset && (
+          <Link href="/reset" className="text-pine underline-offset-4 hover:underline">
+            Forgot your password?
+          </Link>
+        )}
+      </div>
     </form>
   );
 }
@@ -160,17 +236,5 @@ function DeleteAll({ needsPassword, onChange }: { needsPassword: boolean; onChan
         </form>
       )}
     </section>
-  );
-}
-
-function Input({ label, value, onChange, ...props }: { label: string; value: string; onChange: (value: string) => void; type: string; autoComplete: string; minLength?: number }) {
-  const id = useId();
-  return (
-    <div className="max-w-sm">
-      <label htmlFor={id} className="mb-1 block font-medium">
-        {label}
-      </label>
-      <input id={id} required className="field" value={value} onChange={(e) => onChange(e.target.value)} {...props} />
-    </div>
   );
 }

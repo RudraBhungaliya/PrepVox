@@ -24,10 +24,16 @@ const Env = z
     DEEPGRAM_API_KEY: optional,
     DEEPGRAM_TTS_MODEL: withDefault('aura-2-thalia-en'),
     REDIS_URL: optional,
+    SMTP_URL: optional,
+    MAIL_FROM: optional,
   })
   .refine((e) => e.NODE_ENV !== 'production' || e.SESSION_SECRET !== DEV_SECRET, {
     message: 'Set SESSION_SECRET to a random string of at least 32 characters in production.',
     path: ['SESSION_SECRET'],
+  })
+  .refine((e) => !e.SMTP_URL === !e.MAIL_FROM, {
+    message: 'Set both SMTP_URL and MAIL_FROM to send email, or neither.',
+    path: ['MAIL_FROM'],
   });
 
 export type Config = z.infer<typeof Env>;

@@ -12,6 +12,8 @@ export const Capabilities = z.object({
   llm: z.boolean(),
   stt: z.enum(['deepgram', 'browser']),
   tts: z.enum(['deepgram', 'browser']),
+  /** Whether the server can email a link to choose a new password. */
+  passwordReset: z.boolean(),
 });
 export type Capabilities = z.infer<typeof Capabilities>;
 
@@ -117,6 +119,12 @@ export const Credentials = z.object({
   password: z.string().min(10, 'Use at least 10 characters').max(200),
 });
 export type Credentials = z.infer<typeof Credentials>;
+
+export const NewPassword = z.object({ current: z.string().max(200), password: Credentials.shape.password });
+export type NewPassword = z.infer<typeof NewPassword>;
+
+export const PasswordReset = z.object({ token: z.string().max(300), password: Credentials.shape.password });
+export type PasswordReset = z.infer<typeof PasswordReset>;
 
 /** `email` is null for a guest. */
 export const Me = z.object({ email: z.string().nullable() });

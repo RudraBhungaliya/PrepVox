@@ -44,6 +44,8 @@ model User {
   name         String?
   /// Null for guests.
   passwordHash String?
+  /// Raised to sign out every browser. Cookies carry the value they were issued with.
+  authVersion  Int      @default(0)
   createdAt    DateTime @default(now())
   resumes      Resume[]
 }

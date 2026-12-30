@@ -175,15 +175,26 @@ test('account keeps work after cookies are cleared, and can be deleted', async (
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByText('Pasted resume')).toBeVisible();
 
+  const download = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download my data' }).click();
+  expect((await download).suggestedFilename()).toMatch(/^prepvox-data-.+\.json$/);
+
+  const newPassword = 'staple gun sandwich';
+  await page.getByRole('button', { name: 'Change password' }).click();
+  await page.getByLabel('Current password').fill(password);
+  await page.getByLabel(/^New password/).fill(newPassword);
+  await page.getByRole('button', { name: 'Save password' }).click();
+  await expect(page.getByText('Your password has been changed.')).toBeVisible();
+
   await page.getByRole('button', { name: 'Delete my account' }).click();
-  await page.getByLabel('Your password, to confirm').fill(password);
+  await page.getByLabel('Your password, to confirm').fill(newPassword);
   await page.getByRole('button', { name: 'Delete everything' }).click();
   await expect(page.getByText('Create an account')).toBeVisible();
 });
 
 test('pages fit a phone, and bad input is explained', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 760 });
-  for (const path of ['/', '/start', '/history', '/account']) {
+  for (const path of ['/', '/start', '/history', '/account', '/reset']) {
     await page.goto(path);
     await expect(page.locator('h1')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0);
