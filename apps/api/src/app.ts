@@ -60,6 +60,9 @@ export async function buildApp(deps: Deps, options: FastifyServerOptions = {}): 
   await app.register(rateLimit, {
     max: 200,
     timeWindow: '1 minute',
+    ...(deps.store.redis && { redis: deps.store.redis, nameSpace: 'prepvox:rate:' }),
+    // A Redis outage must not take the app down with it.
+    skipOnError: true,
     hook: 'preHandler',
     keyGenerator: (request) => currentUserId(request) ?? request.ip,
   });
@@ -74,9 +77,9 @@ export async function buildApp(deps: Deps, options: FastifyServerOptions = {}): 
     llm: deps.llm !== null,
     stt: deps.voice ? 'deepgram' : 'browser',
     tts: deps.voice ? 'deepgram' : 'browser',
-    passwordReset: deps.mailer !== null,
+    email: deps.mailer !== null,
   }));
-  const reports = new ReportService(deps.db, deps.llm, app.log);
+  const reports = new ReportService(deps.db, deps.llm, app.log, deps.store);
   app.addHook('onClose', () => reports.drain());
   if (deps.config.NODE_ENV !== 'test') startSweeping(app, deps, reports);
   await accountRoutes(app, deps);

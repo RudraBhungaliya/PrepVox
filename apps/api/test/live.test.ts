@@ -180,6 +180,18 @@ describe('live interview', () => {
     expect(await ctx.db.interviewBlueprint.count({ where: { id: drill.blueprint.id } })).toBe(0);
   });
 
+  it('lists interviews a page at a time', async () => {
+    const { session, cookies } = await setup();
+    // All at the same moment, which the order still has to settle.
+    const createdAt = new Date();
+    await ctx.db.interviewSession.createMany({ data: Array.from({ length: 60 }, () => ({ blueprintId: session.blueprint.id, createdAt })) });
+    const page = async (after?: string) => (await ctx.app.inject({ url: `/sessions${after ? `?after=${after}` : ''}`, cookies })).json() as { id: string }[];
+    const first = await page();
+    const second = await page(first.at(-1)!.id);
+    expect([first.length, second.length]).toEqual([50, 11]);
+    expect(new Set([...first, ...second].map((s) => s.id)).size).toBe(61);
+  });
+
   it('closes a session that was abandoned', async () => {
     const { session, get } = await setup();
     const startedAt = new Date(Date.now() - 3_600_000);
@@ -195,7 +207,7 @@ describe('sweep', () => {
     await live.until(isTurn);
     live.say('It was faster.');
     await live.until(isTurn, 2);
-    const reports = new ReportService(ctx.db, null, ctx.app.log);
+    const reports = new ReportService(ctx.db, null, ctx.app.log, createMemoryStore());
     const run = async () => {
       await sweep({ db: ctx.db, store: createMemoryStore() }, reports);
       await reports.drain();
