@@ -4,6 +4,9 @@ import websocket from '@fastify/websocket';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Deps } from '../src/app';
+import { ReportService } from '../src/evaluation/evaluate';
+import { createMemoryStore } from '../src/interview/store';
+import { sweep } from '../src/interview/sweep';
 import type { Llm } from '../src/llm';
 import { allowedOrigin } from '../src/routes/sessions';
 import { createDeepgram } from '../src/voice';
@@ -110,6 +113,27 @@ describe('live interview', () => {
     expect((await get()).transcript.filter((t) => t.role === 'CANDIDATE')).toHaveLength(2);
   });
 
+  it('answers once when the connection drops while the interviewer is thinking', async () => {
+    const llm = {
+      generate: () => Promise.reject(new Error('rules only')),
+      async *stream() {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        yield 'What did you measure?';
+      },
+    } as unknown as Llm;
+    const { get, connect } = await setup({ llm });
+    const first = await connect();
+    await first.until(isTurn);
+    first.say('It was faster.');
+    await first.until((m) => m.type === 'thinking');
+    first.socket.terminate();
+    const second = await connect();
+    await second.until(isTurn);
+    // Long enough for the first connection's reply to have finished too.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect((await get()).transcript.map((t) => t.role)).toEqual(['INTERVIEWER', 'CANDIDATE', 'INTERVIEWER']);
+  });
+
   it('streams model wording and finishes a reply the model cut short', async () => {
     const llm = {
       generate: () => Promise.reject(new Error('rules only')),
@@ -142,6 +166,28 @@ describe('live interview', () => {
     const startedAt = new Date(Date.now() - 3_600_000);
     await ctx.db.interviewSession.update({ where: { id: session.id }, data: { status: 'LIVE', startedAt } });
     expect(await get()).toMatchObject({ status: 'COMPLETED', durationSec: 660 });
+  });
+});
+
+describe('sweep', () => {
+  it('closes abandoned interviews and writes missing reports, leaving ones in progress alone', async () => {
+    const { session, connect } = await setup();
+    const live = await connect();
+    await live.until(isTurn);
+    live.say('It was faster.');
+    await live.until(isTurn, 2);
+    const reports = new ReportService(ctx.db, null, ctx.app.log);
+    const run = async () => {
+      await sweep({ db: ctx.db, store: createMemoryStore() }, reports);
+      await reports.drain();
+      return ctx.db.interviewSession.findUniqueOrThrow({ where: { id: session.id }, include: { report: true } });
+    };
+    expect(await run()).toMatchObject({ status: 'LIVE', report: null });
+    live.socket.terminate();
+    await ctx.db.interviewSession.update({ where: { id: session.id }, data: { startedAt: new Date(Date.now() - 3_600_000) } });
+    // Swept again as after a restart: the first pass closes it, and either pass may write the report.
+    await run();
+    expect(await run()).toMatchObject({ status: 'COMPLETED', report: { sessionId: session.id } });
   });
 });
 
