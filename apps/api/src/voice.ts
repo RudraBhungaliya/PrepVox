@@ -10,6 +10,8 @@ export interface VoiceProvider {
 }
 
 const MAX_TERMS = 40;
+/** Names that are said differently from how they are written. */
+const SAID_AS: Record<string, string> = { postgresql: 'Postgres', k8s: 'Kubernetes' };
 
 /** Names the candidate is likely to say. Without them, "Redis" can be heard as "readies". */
 export function spokenTerms(profile: ResumeProfile): string[] {
@@ -19,7 +21,7 @@ export function spokenTerms(profile: ResumeProfile): string[] {
     ...profile.projects.map((p) => p.name),
     ...profile.experiences.map((e) => e.company),
   ].map((term) => term.replace(/\s*\(.*$/, '').trim());
-  return [...new Set(terms)].filter((term) => term.length > 1 && term.length <= 40).slice(0, MAX_TERMS);
+  return [...new Set(terms.flatMap((term) => [term, SAID_AS[term.toLowerCase()] ?? term]))].filter((term) => term.length > 1 && term.length <= 40).slice(0, MAX_TERMS);
 }
 
 export function createDeepgram(
