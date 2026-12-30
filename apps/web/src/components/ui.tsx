@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { useId, type ButtonHTMLAttributes, type ReactNode } from 'react';
 
 const BUTTON = {
   primary: 'px-5 bg-pine text-white hover:bg-pine-deep',
@@ -106,5 +106,17 @@ export function Choices<T extends string | number>({ legend, name, value, option
         ))}
       </div>
     </fieldset>
+  );
+}
+
+export function Input({ label, value, onChange, ...props }: { label: string; value: string; onChange: (value: string) => void; type: string; autoComplete: string; minLength?: number }) {
+  const id = useId();
+  return (
+    <div className="max-w-sm">
+      <label htmlFor={id} className="mb-1 block font-medium">
+        {label}
+      </label>
+      <input id={id} required className="field" value={value} onChange={(e) => onChange(e.target.value)} {...props} />
+    </div>
   );
 }

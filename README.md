@@ -7,7 +7,7 @@ Voice-first mock interviews built from your own resume. PrepVox reads your resum
 3. **Talk it through.** The interviewer follows up on vague answers, digs into strong ones and keeps an eye on the time. You can type instead.
 4. **Read your report**, with the quotes it is based on, then retry weak questions as five-minute drills.
 
-Paste a job description to focus on what a role asks for, and watch each resume line improve on the progress page. An account is optional, and you can delete your data at any time.
+Paste a job description to focus on what a role asks for, and watch each resume line improve on the progress page. An account is optional, and you can download or delete your data at any time.
 
 ## Run it locally
 
@@ -60,7 +60,7 @@ packages/shared  Zod schemas, live protocol, prompts
 - **Turn-taking.** Code decides the next move (probe, redirect, move on, wrap up) from the answer and the time left. The model only phrases it. If it is slow or fails, a prepared line is used.
 - **Live connection.** The browser fetches a signed 60-second ticket and opens `/live`. Replies stream as text, and speech starts at the first full sentence. Transcripts are saved turn by turn, so a dropped connection or reload can resume.
 - **Sessions** move `CREATED → LIVE → COMPLETED`, or to `FAILED`, with each change guarded in the database.
-- **Accounts.** Visitors start as guests identified by a signed cookie. Creating an account keeps their work. Emails are not verified and there is no password reset, as both need an email provider.
+- **Accounts.** Visitors start as guests identified by a signed cookie. Creating an account keeps their work. Changing the password signs out every other browser. With `SMTP_URL` and `MAIL_FROM` set, a forgotten password can be reset from an emailed link. Email addresses are not verified.
 
 ## Development
 
