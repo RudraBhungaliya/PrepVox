@@ -4,7 +4,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app';
 import { currentUserId, ensureUser, requireUserId, signIn, signOut } from '../auth';
-import { AppError } from '../errors';
+import { AppError, tooMany } from '../errors';
 import { hashPassword, verifyPassword } from '../password';
 
 const emailOf = (request: FastifyRequest) =>
@@ -20,6 +20,12 @@ const GUESSABLE = {
 };
 
 export async function accountRoutes(app: FastifyInstance, { db, config }: Deps) {
+  /** Also counts attempts per address, so trying many emails does not buy more guesses. */
+  const checkAddress = app.createRateLimit({ max: 30, timeWindow: '1 minute', keyGenerator: (request) => `auth-ip:${request.ip}` });
+  const limitAddress = async (request: FastifyRequest) => {
+    const result = await checkAddress(request);
+    if (!result.isAllowed && result.isExceeded) throw tooMany();
+  };
   app.get('/me', async (request): Promise<Me> => {
     const id = currentUserId(request);
     const user = id ? await db.user.findUnique({ where: { id }, select: { email: true } }) : null;
@@ -27,7 +33,7 @@ export async function accountRoutes(app: FastifyInstance, { db, config }: Deps) 
   });
 
   /** Turns the current guest into an account, keeping everything they have done. */
-  app.post('/auth/register', { config: GUESSABLE }, async (request, reply): Promise<Me> => {
+  app.post('/auth/register', { config: GUESSABLE, preHandler: limitAddress }, async (request, reply): Promise<Me> => {
     const { email, password } = Credentials.parse(request.body);
     const taken = () => new AppError(409, 'EMAIL_TAKEN', 'There is already an account with that email. Sign in instead.');
     // Checked first so a failed attempt does not leave an empty guest behind.
@@ -47,7 +53,7 @@ export async function accountRoutes(app: FastifyInstance, { db, config }: Deps) 
   });
 
   /** Signs in, bringing along anything done as a guest in this browser. */
-  app.post('/auth/login', { config: GUESSABLE }, async (request, reply): Promise<Me> => {
+  app.post('/auth/login', { config: GUESSABLE, preHandler: limitAddress }, async (request, reply): Promise<Me> => {
     const { email, password } = z.object({ email: Credentials.shape.email, password: z.string().max(200) }).parse(request.body);
     const user = await db.user.findUnique({ where: { email } });
     if (!(await verifyPassword(password, user?.passwordHash)) || !user) {

@@ -14,6 +14,8 @@ const Env = z
     DATABASE_URL: z.string().min(1, 'DATABASE_URL is required. Copy .env.example to .env.'),
     SESSION_SECRET: withDefault(DEV_SECRET).pipe(z.string().min(32)),
     COOKIE_SECURE: optional.transform((v) => v === 'true'),
+    /** Addresses whose X-Forwarded-For is believed, so limits apply to each visitor and not to a proxy. */
+    TRUST_PROXY: optional,
     LLM_API_KEY: optional,
     LLM_BASE_URL: withDefault('https://generativelanguage.googleapis.com/v1beta/openai'),
     LLM_MODEL: withDefault('gemini-3.6-flash'),

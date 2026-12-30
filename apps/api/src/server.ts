@@ -29,4 +29,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 }
 
 await app.listen({ host: config.API_HOST, port: config.API_PORT });
+if (config.NODE_ENV === 'production' && !config.TRUST_PROXY) {
+  app.log.warn('TRUST_PROXY is not set: if there is a proxy in front, all new visitors share one rate limit');
+}
 if (!config.LLM_API_KEY) app.log.warn('LLM_API_KEY is not set: using built-in rules instead of a model');
