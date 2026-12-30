@@ -117,6 +117,8 @@ test('typed interview, from resume to report, drill and progress', async ({ page
 
   await page.goto('/history');
   const interviews = page.getByRole('link', { name: /Practice, / });
+  // Counting does not wait for the list to load.
+  await expect(interviews.first()).toBeVisible();
   const before = await interviews.count();
   await page.getByRole('button', { name: /^Delete the/ }).first().click();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
