@@ -50,6 +50,10 @@ describe('rule-based evaluation', () => {
     const turns = [said('q1', 'Can I have a hint?'), said('q1', 'Give me a moment.'), said('q2', 'Could you repeat that?'), said('q1', 'We used Redis.')];
     expect(groupAnswers([node('q1'), node('q2')], turns).map((a) => [a.node.id, a.answer])).toEqual([['q1', 'We used Redis.']]);
   });
+  it('judges what was said before a skip, and still counts a question that was only skipped', () => {
+    const turns = [said('q1', 'We used Redis.'), said('q1', 'Skip this one please.'), said('q2', 'Skip this one please.'), said('q3', 'Please end the interview.')];
+    expect(groupAnswers(nodes, turns).map((a) => [a.node.id, a.answer])).toEqual([['q1', 'We used Redis.'], ['q2', 'Skip this one please.']]);
+  });
   it('scores fundamentals on the facts the answer covers', () => {
     const basics: QuestionNode = {
       ...node('q1'), kind: 'fundamentals', topic: 'React fundamentals', sourceClaim: 'Frontend: React',
