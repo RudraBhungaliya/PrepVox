@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { useId, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { NavLink } from './nav-link';
 
 const BUTTON = {
   primary: 'px-5 bg-pine text-white hover:bg-pine-deep',
@@ -24,23 +25,26 @@ export function ButtonLink({ href, variant = 'primary', children }: { href: stri
 export function Page({ children, narrow = false }: { children: ReactNode; narrow?: boolean }) {
   return (
     <>
-      <header className="mx-auto flex max-w-5xl items-center justify-between px-5 py-5">
+      <a href="#content" className="bg-pine sr-only rounded-md px-4 py-2 text-white focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:px-4 focus:py-2">
+        Skip to content
+      </a>
+      <header className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-5">
         <Link href="/" className="text-lg font-semibold tracking-tight">
           PrepVox
         </Link>
-        <nav className="flex gap-4 text-sm sm:gap-6">
-          <Link href="/history" className="text-muted hover:text-ink">
-            Your progress
-          </Link>
-          <Link href="/start" className="text-muted hover:text-ink">
+        <nav aria-label="Main" className="flex gap-4 text-sm whitespace-nowrap sm:gap-6">
+          <NavLink href="/history">
+            Progress
+          </NavLink>
+          <NavLink href="/start">
             New interview
-          </Link>
-          <Link href="/account" className="text-muted hover:text-ink">
+          </NavLink>
+          <NavLink href="/account">
             Account
-          </Link>
+          </NavLink>
         </nav>
       </header>
-      <main className={`mx-auto px-5 pt-8 pb-24 ${narrow ? 'max-w-2xl' : 'max-w-5xl'}`}>{children}</main>
+      <main id="content" tabIndex={-1} className={`mx-auto px-5 outline-none pt-8 pb-24 ${narrow ? 'max-w-2xl' : 'max-w-5xl'}`}>{children}</main>
     </>
   );
 }

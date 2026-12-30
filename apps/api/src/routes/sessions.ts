@@ -102,6 +102,16 @@ export async function sessionRoutes(app: FastifyInstance, deps: Deps, reports: R
 
   app.get('/sessions/:id', async (request) => toSessionDto(await owned(request)));
 
+  /** Deletes the transcript and report too. Its scores leave the progress page with it. */
+  app.delete('/sessions/:id', async (request, reply) => {
+    const { id, status, blueprint } = await owned(request);
+    if (status === 'LIVE') throw new AppError(409, 'IN_PROGRESS', 'This interview is still open. End it before deleting it.');
+    // A drill's questions were made for it alone. Others may be shared with a second attempt.
+    if (blueprint.isDrill) await db.interviewBlueprint.deleteMany({ where: { id: blueprint.id } });
+    else await db.interviewSession.deleteMany({ where: { id } });
+    return reply.code(204).send();
+  });
+
   app.post('/sessions/:id/ticket', async (request) => {
     const session = await owned(request);
     if (session.status !== 'CREATED' && session.status !== 'LIVE') {

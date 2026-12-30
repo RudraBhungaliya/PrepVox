@@ -9,7 +9,7 @@ import {
   type TranscriptTurn,
 } from '@prepvox/shared';
 import type { FastifyBaseLogger } from 'fastify';
-import { isAside } from '../interview/analyze';
+import { intentOf, isAttempt } from '../interview/analyze';
 import { toTurn } from '../interview/lifecycle';
 import type { Llm } from '../llm';
 import { reviewInterview } from '../agents/review-graph';
@@ -18,11 +18,15 @@ import { pacingScore, type Answered } from './rules';
 const DRILL_BELOW = 70;
 const MAX_DRILLS = 3;
 
-/** Pairs each question with what was said about it, leaving out questions that got no answer. */
+/**
+ * Pairs each question with what was said about it, leaving out questions that got no answer.
+ * A question that was only skipped still counts, as not knowing is a result too.
+ */
 export function groupAnswers(nodes: QuestionNode[], turns: TranscriptTurn[]): Answered[] {
   return nodes.flatMap((node) => {
     const exchange = turns.filter((t) => t.questionNodeId === node.id);
-    const answer = exchange.filter((t) => t.role === 'CANDIDATE' && !isAside(t.content)).map((t) => t.content).join(' ');
+    const said = exchange.filter((t) => t.role === 'CANDIDATE').map((t) => t.content);
+    const answer = said.filter(isAttempt).join(' ') || said.find((text) => intentOf(text) === 'skip');
     return answer ? [{ node, exchange, answer }] : [];
   });
 }
@@ -101,7 +105,7 @@ export class ReportService {
       technicalDepthScore: draft.technicalDepthScore,
       clarityScore: draft.clarityScore,
       resumeConsistencyScore: draft.resumeConsistencyScore,
-      pacingScore: pacingScore(turns.filter((t) => t.role !== 'CANDIDATE' || !isAside(t.content))),
+      pacingScore: pacingScore(turns.filter((t) => t.role !== 'CANDIDATE' || isAttempt(t.content))),
     };
     await this.db.evaluationReport.upsert({
       where: { sessionId },

@@ -167,7 +167,7 @@ export class InterviewClient {
       await api.endSession(this.sessionId);
       this.finish();
     } catch (error) {
-      // Already over, which is what was asked for.
+      // It never started, so there is nothing to end. The report page offers a way back in.
       if (error instanceof ApiError && error.status === 409) return this.finish();
       this.closing = false;
       this.set({ error: messageOf(error) });

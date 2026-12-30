@@ -46,6 +46,9 @@ export function intentOf(text: string): Intent {
 /** Turns that are about the conversation, not an attempt at the question. They are never scored. */
 export const isAside = (text: string) => ['repeat', 'clarify', 'hint', 'wait'].includes(intentOf(text));
 
+/** An attempt at the question, rather than a request to skip it, end, or anything else. */
+export const isAttempt = (text: string) => intentOf(text) === 'answer';
+
 const wordCount = (text: string) => text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 
 export function analyzeAnswer(text: string, node: QuestionNode): AnswerAnalysis {

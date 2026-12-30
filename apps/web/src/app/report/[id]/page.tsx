@@ -22,7 +22,17 @@ const GIVE_UP_AFTER_MS = 120_000;
 export default function ReportPage() {
   const { id } = useParams<{ id: string }>();
   const { data, error, reload } = useLoad(id, () => api.session(id));
-  return <Page>{data ? <Report session={data} /> : <LoadState error={error} reload={reload} label="Loading your report" />}</Page>;
+  return <Page>{data ? data.status === 'CREATED' || data.status === 'LIVE' ? <Unfinished session={data} /> : <Report session={data} /> : <LoadState error={error} reload={reload} label="Loading your report" />}</Page>;
+}
+
+function Unfinished({ session }: { session: SessionDto }) {
+  return (
+    <>
+      <h1 className="text-4xl font-semibold">This interview isn’t finished</h1>
+      <p className="text-muted my-5">Your report is written once it ends.</p>
+      <ButtonLink href={`/interview/${session.id}`}>{session.status === 'LIVE' ? 'Rejoin the interview' : 'Go to the interview'}</ButtonLink>
+    </>
+  );
 }
 
 function Report({ session }: { session: SessionDto }) {
@@ -158,6 +168,18 @@ function Results({ session, report }: { session: SessionDto; report: EvaluationR
           ))}
         </div>
       </section>
+
+      <details className="border-line mt-12 border-t pt-10">
+        <summary className="cursor-pointer text-2xl font-semibold">Full transcript</summary>
+        <ol className="mt-6 max-w-3xl space-y-5">
+          {session.transcript.map((t) => (
+            <li key={t.id}>
+              <span className="text-muted block text-sm">{t.role === 'CANDIDATE' ? 'You' : 'Interviewer'}</span>
+              <span className="break-words">{t.content}</span>
+            </li>
+          ))}
+        </ol>
+      </details>
     </>
   );
 }

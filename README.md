@@ -7,7 +7,7 @@ Voice-first mock interviews built from your own resume. PrepVox reads your resum
 3. **Talk it through.** The interviewer follows up on vague answers, digs into strong ones and keeps an eye on the time. You can type instead.
 4. **Read your report**, with the quotes it is based on, then retry weak questions as five-minute drills.
 
-Paste a job description to focus on what a role asks for, and watch each resume line improve on the progress page. An account is optional, and you can download or delete your data at any time.
+Paste a job description to focus on what a role asks for, and watch each resume line improve on the progress page. An account is optional, and you can delete any interview, or download or delete everything, at any time.
 
 ## Run it locally
 
