@@ -161,6 +161,25 @@ describe('live interview', () => {
     await (await open(ticket, { origin: 'https://evil.example' })).until(denied);
   });
 
+  it('deletes an interview for its owner only, and not while it is open', async () => {
+    const { session, post, connect, cookies } = await setup();
+    const remove = async (id: string, as = cookies) => (await ctx.app.inject({ method: 'DELETE', url: `/sessions/${id}`, cookies: as })).statusCode;
+    const live = await connect();
+    await live.until(isTurn);
+    expect(await remove(session.id)).toBe(409);
+    await post(`/sessions/${session.id}/end`);
+    const drill: SessionDto = (await post(`/sessions/${session.id}/drills`, { questionNodeId: 'q1' })).json();
+    const stranger = await signedInResume(ctx.app);
+    expect(await remove(session.id, stranger.cookies)).toBe(404);
+    expect(await remove(session.id)).toBe(204);
+    expect(await ctx.db.transcriptTurn.count({ where: { sessionId: session.id } })).toBe(0);
+    // Its drill and its questions outlive it.
+    expect(await ctx.db.interviewSession.findUnique({ where: { id: drill.id } })).toMatchObject({ parentSessionId: null });
+    expect(await ctx.db.interviewBlueprint.count({ where: { id: session.blueprint.id } })).toBe(1);
+    expect(await remove(drill.id)).toBe(204);
+    expect(await ctx.db.interviewBlueprint.count({ where: { id: drill.blueprint.id } })).toBe(0);
+  });
+
   it('closes a session that was abandoned', async () => {
     const { session, get } = await setup();
     const startedAt = new Date(Date.now() - 3_600_000);
