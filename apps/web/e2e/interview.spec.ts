@@ -24,6 +24,9 @@ test.beforeEach(({ page }) => {
   page.on('pageerror', (error) => {
     throw error;
   });
+  page.on('console', (message) => {
+    if (message.text().includes('Content Security Policy')) throw new Error(message.text());
+  });
 });
 
 async function buildInterview(page: Page, job?: string) {

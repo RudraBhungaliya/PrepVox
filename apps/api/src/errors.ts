@@ -8,4 +8,5 @@ export class AppError extends Error {
   }
 }
 
+export const tooMany = () => new AppError(429, 'RATE_LIMITED', 'Too many requests. Wait a minute and try again.');
 export const notFound = (what: string) => new AppError(404, 'NOT_FOUND', `${what} not found.`);

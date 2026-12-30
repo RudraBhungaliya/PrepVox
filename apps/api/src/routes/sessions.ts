@@ -15,7 +15,7 @@ import type { Deps } from '../app';
 import { currentUserId, requireUserId } from '../auth';
 import type { Config } from '../config';
 import { AppError, notFound } from '../errors';
-import { ReportService, groupAnswers, toReportDto } from '../evaluation/evaluate';
+import { groupAnswers, toReportDto, type ReportService } from '../evaluation/evaluate';
 import { completeSession, isOverdue, toTurn } from '../interview/lifecycle';
 import { relaySpeech } from '../interview/listen';
 import { InterviewRunner } from '../interview/runner';
@@ -54,11 +54,9 @@ export function toSessionDto(row: SessionWithTurns): SessionDto {
   };
 }
 
-export async function sessionRoutes(app: FastifyInstance, deps: Deps) {
+export async function sessionRoutes(app: FastifyInstance, deps: Deps, reports: ReportService) {
   const { db, config, voice, store, llm } = deps;
-  const reports = new ReportService(db, llm, app.log);
   const onCompleted = (id: string) => reports.ensure(id);
-  app.addHook('onClose', () => reports.drain());
 
   async function owned(request: FastifyRequest): Promise<SessionWithTurns> {
     const { id } = IdParams.parse(request.params);

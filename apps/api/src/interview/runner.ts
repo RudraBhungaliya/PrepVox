@@ -133,6 +133,8 @@ export class InterviewRunner {
     if (move.action === 'WRAP_UP') return this.close(true);
     const turnId = randomUUID();
     const text = await this.phrase(move, turnId);
+    // The connection dropped while thinking. Whoever reconnects gets a fresh reply, so do not record two.
+    if (this.finished) return;
     await this.say(text, move.node.id, { id: turnId });
   }
 
@@ -155,8 +157,8 @@ export class InterviewRunner {
         const clean = part.replace(/[*_#`]/g, '');
         text += clean;
         this.send({ type: 'interviewer_delta', turnId, text: clean });
-        // The prompt asks for 45 words; stop a model that will not.
-        if (text.length > 700) break;
+        // The prompt asks for 45 words; stop a model that will not, or one nobody is listening to.
+        if (text.length > 700 || this.finished) break;
       }
     } catch (err) {
       this.deps.log.warn({ err }, 'LLM reply failed; using the prepared line');

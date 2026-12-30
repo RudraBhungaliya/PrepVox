@@ -8,8 +8,10 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 import { ZodError } from 'zod';
 import { currentUserId } from './auth';
 import type { Config } from './config';
-import { AppError } from './errors';
+import { AppError, tooMany } from './errors';
+import { ReportService } from './evaluation/evaluate';
 import type { LiveStore } from './interview/store';
+import { startSweeping } from './interview/sweep';
 import type { Llm } from './llm';
 import { accountRoutes } from './routes/account';
 import { blueprintRoutes } from './routes/blueprints';
@@ -27,7 +29,7 @@ export type Deps = {
 };
 
 export async function buildApp(deps: Deps, options: FastifyServerOptions = {}): Promise<FastifyInstance> {
-  const app = Fastify({ bodyLimit: 512 * 1024, ...options });
+  const app = Fastify({ bodyLimit: 512 * 1024, trustProxy: deps.config.TRUST_PROXY ?? false, ...options });
 
   app.setErrorHandler((error, request, reply) => {
     const fail = (status: number, code: string, message: string) =>
@@ -42,7 +44,7 @@ export async function buildApp(deps: Deps, options: FastifyServerOptions = {}): 
     if (code === 'FST_REQ_FILE_TOO_LARGE') {
       return fail(413, 'FILE_TOO_LARGE', 'That file is over 5 MB. Export a smaller PDF or paste the text.');
     }
-    if (statusCode === 429) return fail(429, 'RATE_LIMITED', 'Too many requests. Wait a minute and try again.');
+    if (statusCode === 429) return fail(429, 'RATE_LIMITED', tooMany().message);
     if (statusCode < 500) return fail(statusCode, 'BAD_REQUEST', message);
     request.log.error({ err: error }, 'request failed');
     return fail(500, 'INTERNAL', 'Something went wrong on our side. Try again.');
@@ -70,10 +72,13 @@ export async function buildApp(deps: Deps, options: FastifyServerOptions = {}): 
     stt: deps.voice ? 'deepgram' : 'browser',
     tts: deps.voice ? 'deepgram' : 'browser',
   }));
+  const reports = new ReportService(deps.db, deps.llm, app.log);
+  app.addHook('onClose', () => reports.drain());
+  if (deps.config.NODE_ENV !== 'test') startSweeping(app, deps, reports);
   await accountRoutes(app, deps);
   await resumeRoutes(app, deps);
   await blueprintRoutes(app, deps);
-  await sessionRoutes(app, deps);
+  await sessionRoutes(app, deps, reports);
   await progressRoutes(app, deps);
   return app;
 }

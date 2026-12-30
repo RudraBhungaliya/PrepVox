@@ -7,9 +7,11 @@ if (!databaseUrl) throw new Error('Set TEST_DATABASE_URL to a migrated Postgres 
 
 /** `E2E_LLM=1` points the API at a stand-in model server; otherwise the built-in rules run. */
 const withModel = process.env.E2E_LLM === '1';
-const API = 4020;
-const WEB = 3120;
-const MODEL = 4021;
+// Separate ports and build folders let both modes run at the same time.
+const offset = withModel ? 10 : 0;
+const API = 4020 + offset;
+const WEB = 3120 + offset;
+const MODEL = 4021 + offset;
 // Empty values override a developer's own keys, so tests never call paid services.
 const apiEnv = {
   DATABASE_URL: databaseUrl,
@@ -21,10 +23,11 @@ const apiEnv = {
   LLM_API_KEY: withModel ? 'test' : '',
   LLM_BASE_URL: `http://127.0.0.1:${MODEL}`,
 };
-const webEnv = { API_URL: `http://127.0.0.1:${API}`, NEXT_PUBLIC_WS_URL: `ws://127.0.0.1:${API}` };
+const webEnv = { API_URL: `http://127.0.0.1:${API}`, NEXT_PUBLIC_WS_URL: `ws://127.0.0.1:${API}`, NEXT_DIST_DIR: `.next/e2e-${withModel ? 'model' : 'rules'}` };
 
 export default defineConfig({
   testDir: 'e2e',
+  outputDir: `test-results/${withModel ? 'model' : 'rules'}`,
   timeout: 45_000,
   expect: { timeout: 10_000 },
   fullyParallel: true,
@@ -40,6 +43,7 @@ export default defineConfig({
   webServer: [
     ...(withModel ? [{ command: `node e2e/model-server.mjs ${MODEL}`, port: MODEL }] : []),
     { command: 'pnpm --filter @prepvox/api exec tsx src/server.ts', port: API, env: apiEnv },
-    { command: `pnpm exec next dev -p ${WEB}`, port: WEB, env: webEnv },
+    // The production build, so the security headers people get are the ones tested.
+    { command: `pnpm exec next build && pnpm exec next start -p ${WEB}`, port: WEB, env: webEnv, timeout: 180_000 },
   ],
 });

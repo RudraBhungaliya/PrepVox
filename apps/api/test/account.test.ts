@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config';
 import { signedInResume, testApp } from './helpers';
 
 let ctx: Awaited<ReturnType<typeof testApp>>;
@@ -56,6 +57,28 @@ describe('accounts', () => {
     const who = creds();
     const tries = await Promise.all(Array.from({ length: 11 }, () => send('POST', '/auth/login', {}, who)));
     expect(tries.filter((r) => r.statusCode === 429)).toHaveLength(1);
+  });
+
+  it('limits sign-in attempts from one address, whichever emails it tries', async () => {
+    const attempt = (remoteAddress: string) =>
+      ctx.app.inject({ method: 'POST', url: '/auth/login', payload: creds(), remoteAddress });
+    const tries = await Promise.all(Array.from({ length: 31 }, () => attempt('203.0.113.7')));
+    expect(tries.filter((r) => r.statusCode === 429)).toHaveLength(1);
+    expect((await attempt('203.0.113.8')).statusCode).toBe(401);
+  });
+
+  it('reads the visitor’s address from the proxy only when told to trust one', async () => {
+    const tries = async (TRUST_PROXY: string) => {
+      const { app } = await testApp({ config: loadConfig({ DATABASE_URL: 'unused', NODE_ENV: 'test', TRUST_PROXY }) });
+      const codes = await Promise.all(
+        Array.from({ length: 31 }, (_, i) =>
+          app.inject({ method: 'POST', url: '/auth/login', payload: creds(), headers: { 'x-forwarded-for': `198.51.100.${i}` } }),
+        ),
+      );
+      await app.close();
+      return codes.filter((r) => r.statusCode === 429).length;
+    };
+    expect([await tries(''), await tries('loopback')]).toEqual([1, 0]);
   });
 
   it('deletes everything, but only with the right password', async () => {
