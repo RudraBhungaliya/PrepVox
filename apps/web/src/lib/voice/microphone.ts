@@ -1,5 +1,10 @@
 export class MicrophoneError extends Error {}
 
+const DEVICE_KEY = 'prepvox:microphone';
+/** The microphone picked in the lobby, kept for the next interview. */
+export const chosenMicrophone = () => localStorage.getItem(DEVICE_KEY) ?? undefined;
+export const chooseMicrophone = (deviceId: string) => localStorage.setItem(DEVICE_KEY, deviceId);
+
 /** Owns the microphone for one interview and reports its level for the visualiser. */
 export class Microphone {
   private readonly samples: Uint8Array<ArrayBuffer>;
@@ -20,7 +25,8 @@ export class Microphone {
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        // Not `exact`, so an unplugged microphone falls back to another.
+        audio: { deviceId: chosenMicrophone(), echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
     } catch (error) {
       const denied = error instanceof DOMException && error.name === 'NotAllowedError';
@@ -37,6 +43,10 @@ export class Microphone {
     analyser.fftSize = 512;
     source.connect(analyser);
     return new Microphone(stream, context, source, analyser);
+  }
+
+  get deviceId(): string | undefined {
+    return this.stream.getAudioTracks()[0]?.getSettings().deviceId;
   }
 
   /** Loudness from 0 to 1. */

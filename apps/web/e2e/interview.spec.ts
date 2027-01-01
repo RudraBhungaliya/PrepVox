@@ -59,6 +59,8 @@ async function endInterview(page: Page) {
 test('typed interview, from resume to report, drill and progress', async ({ page }) => {
   await buildInterview(page, 'We use Redis on Kubernetes.');
   await expect(page.getByText('Kubernetes', { exact: true })).toBeVisible();
+  await page.getByText('Job description you pasted').click();
+  await expect(page.getByText('We use Redis on Kubernetes.')).toBeVisible();
   await page.getByRole('button', { name: 'Type my answers' }).click();
   await page.getByRole('button', { name: 'Join the interview' }).click();
   await page.getByRole('button', { name: 'Show transcript' }).click();
@@ -91,6 +93,9 @@ test('typed interview, from resume to report, drill and progress', async ({ page
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download as Markdown' }).click();
   expect((await download).suggestedFilename()).toMatch(/^prepvox-report-.+\.md$/);
+
+  await page.getByRole('link', { name: 'Take this interview again' }).click();
+  await expect(page.getByRole('button', { name: 'Type my answers' })).toBeVisible();
 
   await page.goto('/history');
   for (const name of ['Strong points', 'Weak points', 'Average scores', 'How your resume holds up', 'Interviews']) {
@@ -153,6 +158,9 @@ test('spoken interview, hands-free and push to talk', async ({ page }) => {
 
   await buildInterview(page);
   await page.getByRole('button', { name: 'Start with voice' }).click();
+  // The browser's stand-in microphone beeps once a second.
+  await page.getByRole('button', { name: 'Test microphone' }).click();
+  await expect(page.getByText('We can hear you.')).toBeVisible();
   await page.getByRole('button', { name: 'Join the interview' }).click();
   await expect(page.getByText('Sending. Keep talking to add more.')).toBeVisible();
   await expect.poll(async () => (await e2e()).spoken.join(' ')).toContain(withModel ? 'Streamed reply here.' : 'a level deeper');

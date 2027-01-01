@@ -14,6 +14,11 @@ export function Button({ variant = 'primary', className = '', ...props }: Button
   return <button type="button" className={`${base} ${BUTTON[variant]} ${className}`} {...props} />;
 }
 
+/** A button for the dark interview room. */
+export function Control({ className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" className={`border-room-line hover:border-room-muted rounded-md border px-4 py-2 text-sm disabled:opacity-50 ${className}`} {...props} />;
+}
+
 export function ButtonLink({ href, variant = 'primary', children }: { href: string; variant?: Variant; children: ReactNode }) {
   return (
     <Link href={href} className={`${base} ${BUTTON[variant]}`}>
