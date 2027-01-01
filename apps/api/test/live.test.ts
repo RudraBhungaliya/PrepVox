@@ -97,6 +97,41 @@ describe('live interview', () => {
     expect(await report()).toEqual({ state: 'no_answers' });
   });
 
+  it('writes a rule-based report again once a model is available', async () => {
+    let online = false;
+    const generate = async ({ name }: { name: string }) => {
+      if (!online) throw new Error('out of quota');
+      if (name === 'review_summary') return { strengths: ['Model strength.'], weakAreas: [] };
+      return { technicalDepth: 90, clarity: 90, resumeConsistency: 90, answerSummary: 'You said it was faster.', quotes: [], wentWell: [], missing: [], strongerAnswer: ['Open with the baseline.'] };
+    };
+    const { connect, post, report, session } = await setup({ llm: { generate, async *stream() {} } as unknown as Llm });
+    const rescore = () => post(`/sessions/${session.id}/report/rescore`);
+    const live = await connect();
+    await live.until(isTurn);
+    live.say('It was faster.');
+    await live.until(isTurn, 2);
+    expect((await rescore()).statusCode).toBe(409);
+    await post(`/sessions/${session.id}/end`);
+    expect(await report()).toMatchObject({ state: 'ready', report: { engine: 'rules' } });
+
+    const stranger = await signedInResume(ctx.app);
+    const refused = await ctx.app.inject({ method: 'POST', url: `/sessions/${session.id}/report/rescore`, cookies: stranger.cookies, payload: {} });
+    expect(refused.statusCode).toBe(404);
+    // A model that is still failing leaves the candidate with a report, not without one.
+    expect((await rescore()).statusCode).toBe(202);
+    expect(await report()).toMatchObject({ state: 'ready', report: { engine: 'rules' } });
+    online = true;
+    expect((await rescore()).statusCode).toBe(202);
+    expect(await report()).toMatchObject({ state: 'ready', report: { engine: 'llm', strengths: ['Model strength.'] } });
+    expect((await rescore()).statusCode).toBe(409);
+  });
+
+  it('keeps a rule-based report when no model is configured', async () => {
+    const { post, session } = await setup();
+    const res = await post(`/sessions/${session.id}/report/rescore`);
+    expect([res.statusCode, res.json().error.code]).toEqual([409, 'LLM_NOT_CONFIGURED']);
+  });
+
   it('resumes after a dropped connection without duplicating a resent answer', async () => {
     const { get, connect } = await setup();
     const first = await connect();

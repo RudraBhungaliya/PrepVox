@@ -3,8 +3,10 @@
 import type { Capabilities, SessionDto, TranscriptTurn } from '@prepvox/shared';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type FormEvent } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { InterviewClient, type Snapshot } from '@/lib/interview-client';
+import { MicCheck } from './mic-check';
+import { Control } from './ui';
 import { Visualizer } from './visualizer';
 
 export function InterviewRoom({ session, capabilities }: { session: SessionDto; capabilities: Capabilities }) {
@@ -18,12 +20,12 @@ export function InterviewRoom({ session, capabilities }: { session: SessionDto; 
 
   return (
     <div className="bg-room flex min-h-dvh flex-col text-white [--color-pine:var(--color-marker)]">
-      {client && <Room client={client} session={session} onEnded={() => router.push(`/report/${session.id}`)} />}
+      {client && <Room client={client} session={session} capabilities={capabilities} onEnded={() => router.push(`/report/${session.id}`)} />}
     </div>
   );
 }
 
-function Room({ client, session, onEnded }: { client: InterviewClient; session: SessionDto; onEnded: () => void }) {
+function Room({ client, session, capabilities, onEnded }: { client: InterviewClient; session: SessionDto; capabilities: Capabilities; onEnded: () => void }) {
   const s = useSyncExternalStore(client.subscribe, client.getSnapshot, client.getSnapshot);
   const [showTranscript, setShowTranscript] = useState(false);
   const ended = s.connection === 'ended';
@@ -53,7 +55,7 @@ function Room({ client, session, onEnded }: { client: InterviewClient; session: 
     };
   }, [client, s.pushToTalk]);
 
-  if (s.connection === 'idle') return <Lobby client={client} session={session} />;
+  if (s.connection === 'idle') return <Lobby client={client} session={session} capabilities={capabilities} />;
   const question = s.partial || s.transcript.findLast((t) => t.role === 'INTERVIEWER')?.content;
 
   return (
@@ -106,7 +108,7 @@ function statusText(s: Snapshot): string {
   return s.sendingSoon ? 'Sending. Keep talking to add more.' : 'Listening';
 }
 
-function Lobby({ client, session }: { client: InterviewClient; session: SessionDto }) {
+function Lobby({ client, session, capabilities }: { client: InterviewClient; session: SessionDto; capabilities: Capabilities }) {
   const voice = session.mode === 'VOICE';
   const resuming = session.status === 'LIVE';
   return (
@@ -118,6 +120,7 @@ function Lobby({ client, session }: { client: InterviewClient; session: SessionD
           : 'Questions appear on screen and you type your answers.'}{' '}
         You can ask for a hint, a repeat or a moment to think. You have {session.blueprint.durationMin} minutes{resuming ? ' in total, and the clock is running' : ' from when you join'}.
       </p>
+      {voice && <MicCheck canChoose={capabilities.stt === 'deepgram'} />}
       <div className="mt-8 flex flex-wrap items-center gap-6">
         <button type="button" className="bg-marker text-ink rounded-md px-6 py-3 font-medium hover:brightness-95" onClick={() => void client.join()}>
           {resuming ? 'Rejoin' : 'Join the interview'}
@@ -250,10 +253,6 @@ function Controls({ client, s, showTranscript, toggleTranscript }: { client: Int
       )}
     </footer>
   );
-}
-
-function Control({ className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type="button" className={`border-room-line hover:border-room-muted rounded-md border px-4 py-2 text-sm disabled:opacity-50 ${className}`} {...props} />;
 }
 
 function Timer({ endsAt }: { endsAt: number | null }) {

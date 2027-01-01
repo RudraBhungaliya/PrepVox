@@ -37,6 +37,7 @@ export const BlueprintDto = z.object({
   graph: QuestionGraph,
   engine: Engine,
   isDrill: z.boolean(),
+  jobDescription: z.string().nullable(),
   jobMatch: JobMatch.nullable(),
   createdAt: z.string(),
 });

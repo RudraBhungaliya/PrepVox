@@ -39,6 +39,7 @@ function Report({ session }: { session: SessionDto }) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<ReportState>({ state: 'pending' });
   const [error, setError] = useState<string | null>(null);
+  const [rescored, setRescored] = useState(false);
 
   useEffect(() => {
     const startedAt = Date.now();
@@ -75,10 +76,18 @@ function Report({ session }: { session: SessionDto }) {
       </>
     );
   }
-  return <Results session={session} report={state.report} />;
+  const rescore = async () => {
+    await api.rescore(session.id);
+    setRescored(true);
+    setState({ state: 'pending' });
+    setAttempt((n) => n + 1);
+  };
+  return <Results session={session} report={state.report} rescore={rescore} rescored={rescored} />;
 }
 
-function Results({ session, report }: { session: SessionDto; report: EvaluationReport }) {
+type ResultsProps = { session: SessionDto; report: EvaluationReport; rescore: () => Promise<void>; rescored: boolean };
+
+function Results({ session, report, rescore, rescored }: ResultsProps) {
   const router = useRouter();
   const { blueprint } = session;
   const { busy, error, run } = useAction();
@@ -110,6 +119,11 @@ function Results({ session, report }: { session: SessionDto; report: EvaluationR
             <Button variant="secondary" onClick={download}>
               Download as Markdown
             </Button>
+            {!blueprint.isDrill && (
+              <ButtonLink variant="quiet" href={`/blueprints/${blueprint.id}`}>
+                Take this interview again
+              </ButtonLink>
+            )}
             {session.parentSessionId && (
               <ButtonLink variant="quiet" href={`/report/${session.parentSessionId}`}>
                 Back to the full report
@@ -126,7 +140,7 @@ function Results({ session, report }: { session: SessionDto; report: EvaluationR
       </div>
       {report.engine === 'rules' && (
         <div className="mt-8">
-          <Notice>These scores come from signals in your wording, not an AI review. Treat them as a rough guide. Add an LLM key to get detailed feedback.</Notice>
+          <RulesNotice rescore={rescore} rescored={rescored} />
         </div>
       )}
 
@@ -181,6 +195,27 @@ function Results({ session, report }: { session: SessionDto; report: EvaluationR
         </ol>
       </details>
     </>
+  );
+}
+
+/** Explains a report written without a model, and offers an AI review when there is one. */
+function RulesNotice({ rescore, rescored }: Pick<ResultsProps, 'rescore' | 'rescored'>) {
+  const { data } = useLoad('capabilities', api.capabilities);
+  const { busy, error, run } = useAction();
+  return (
+    <div className="space-y-4">
+      <Notice>
+        These scores come from signals in your wording, not an AI review. Treat them as a rough guide.
+        {data && !data.llm && ' Add an LLM key to get detailed feedback.'}
+        {rescored && ' The AI reviewer was not available just now, so try again later.'}
+      </Notice>
+      {data?.llm && (
+        <Button variant="secondary" disabled={busy} onClick={() => run(rescore)}>
+          Review again with AI
+        </Button>
+      )}
+      {error && <ErrorNote>{error}</ErrorNote>}
+    </div>
   );
 }
 

@@ -22,6 +22,8 @@ export interface LiveStore {
 
 const TTL_SEC = 60 * 60 * 2;
 const CLAIMS = 'prepvox:claims';
+/** Compares and deletes in one step, so a lock that expired and was taken by another instance is left alone. */
+const UNLOCK = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0";
 
 export function createMemoryStore(): LiveStore {
   const entries = new Map<string, { turns: TranscriptTurn[]; expires: number }>();
@@ -78,7 +80,7 @@ export function createRedisStore(url: string, onError: (err: Error) => void): Li
       return reply === 'OK';
     },
     async unlock(name) {
-      await quietly(redis.del(`prepvox:lock:${name}`));
+      await quietly(redis.eval(UNLOCK, 1, `prepvox:lock:${name}`, instance));
     },
     async claim(connection) {
       await quietly(redis.publish(CLAIMS, `${instance} ${connection}`));

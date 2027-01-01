@@ -54,6 +54,8 @@ describe.skipIf(!url)('two instances', () => {
   it('lets one of them write a report', async () => {
     const name = randomUUID();
     expect([await stores[0]!.lock(name, 5), await stores[1]!.lock(name, 5)]).toEqual([true, false]);
+    await stores[1]!.unlock(name);
+    expect(await stores[1]!.lock(name, 5)).toBe(false);
     await stores[0]!.unlock(name);
     expect(await stores[1]!.lock(name, 5)).toBe(true);
     await stores[1]!.unlock(name);

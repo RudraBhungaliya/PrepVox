@@ -149,6 +149,16 @@ export async function sessionRoutes(app: FastifyInstance, deps: Deps, reports: R
     return { state: 'pending' };
   });
 
+  /** Replaces a report written by the rules. Clearing it lets the usual path write it again, even after a restart. */
+  app.post('/sessions/:id/report/rescore', { config: EXPENSIVE }, async (request, reply) => {
+    const { id } = await owned(request);
+    if (!llm) throw new AppError(409, 'LLM_NOT_CONFIGURED', 'AI review is not set up on this server.');
+    const { count } = await db.evaluationReport.deleteMany({ where: { sessionId: id, engine: 'rules' } });
+    if (!count) throw new AppError(409, 'NOTHING_TO_RESCORE', 'There is no rule-based report to review again.');
+    reports.ensure(id);
+    return reply.code(202).send({ state: 'pending' } satisfies ReportState);
+  });
+
   /** Starts a short interview on a single question from an earlier one. */
   app.post('/sessions/:id/drills', { config: EXPENSIVE }, async (request, reply) => {
     const { questionNodeId } = z.object({ questionNodeId: z.string().max(40) }).parse(request.body);

@@ -19,6 +19,7 @@ export function toBlueprintDto(row: BlueprintRow): BlueprintDto {
     graph: QuestionGraph.parse(row.questionGraphJson),
     engine: Engine.parse(row.engine),
     isDrill: row.isDrill,
+    jobDescription: row.jobDescription || null,
     jobMatch: JobMatch.nullable().parse(row.jobMatchJson),
     createdAt: row.createdAt.toISOString(),
   };

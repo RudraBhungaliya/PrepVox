@@ -122,6 +122,7 @@ describe('blueprint routes', () => {
     const payload = { ...config, jobDescription: 'We run Go services on Kubernetes with Kafka.' };
     const res = await ctx.app.inject({ method: 'POST', url: `/resumes/${resume.id}/blueprints`, cookies, payload });
     expect(res.json().jobMatch).toEqual({ matched: expect.arrayContaining(['Go', 'Kafka']), missing: ['Kubernetes'] });
+    expect(res.json().jobDescription).toBe(payload.jobDescription);
   });
   it('rejects durations that are not offered', async () => {
     const { resume, cookies } = await signedInResume(ctx.app);

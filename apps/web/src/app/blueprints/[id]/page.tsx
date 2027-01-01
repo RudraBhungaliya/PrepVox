@@ -46,6 +46,12 @@ function Preview({ blueprint }: { blueprint: BlueprintDto }) {
           <Skills title="The job wants, but we can’t find" items={blueprint.jobMatch.missing} empty="Nothing. Your resume covers every tool it names." />
         </section>
       )}
+      {blueprint.jobDescription && (
+        <details className="mt-8">
+          <summary className="text-pine cursor-pointer font-medium">Job description you pasted</summary>
+          <p className="font-doc mt-3 leading-relaxed break-words whitespace-pre-line">{blueprint.jobDescription}</p>
+        </details>
+      )}
 
       <div className="border-line mt-12 flex flex-wrap items-baseline justify-between gap-3 border-t pt-8">
         <h2 className="text-2xl font-semibold">Lines you’ll be asked about</h2>

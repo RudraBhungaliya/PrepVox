@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="PrepVox — Voice-first mock interviews from your own resume">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#111814"/>
+      <stop offset="58%" stop-color="#14221c"/>
+      <stop offset="100%" stop-color="#1d4a38"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="80%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#e5f06b" stop-opacity="0.14"/>
+      <stop offset="60%" stop-color="#1f8a5b" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#111814" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M 36 0 L 0 0 0 36" fill="none" stroke="#9aa99f" stroke-opacity="0.06" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1200" height="340" rx="20" fill="url(#bg)"/>
+  <rect width="1200" height="340" rx="20" fill="url(#grid)"/>
+  <rect width="1200" height="340" rx="20" fill="url(#glow)"/>
+  <rect x="0.75" y="0.75" width="1198.5" height="338.5" rx="19.25" fill="none" stroke="#2a362f" stroke-width="1.5"/>
+
+  <!-- Left: Brand mark + Wordmark + Copy -->
+  <g transform="translate(68, 66)">
+    <!-- Logo icon (matches apps/web/src/app/icon.svg) -->
+    <rect x="0" y="0" width="44" height="44" rx="10" fill="#1d4a38" stroke="#2f6650" stroke-width="1.2"/>
+    <g fill="#e5f06b">
+      <rect x="9.6" y="17.8" width="4.1" height="8.4" rx="2.05"/>
+      <rect x="16.5" y="11" width="4.1" height="22" rx="2.05"/>
+      <rect x="23.4" y="15.1" width="4.1" height="13.8" rx="2.05"/>
+      <rect x="30.3" y="19.2" width="4.1" height="5.6" rx="2.05"/>
+    </g>
+
+    <text x="58" y="31" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="27" font-weight="700" letter-spacing="-0.6" fill="#f2f5f1">PrepVox</text>
+
+    <!-- Headline -->
+    <text x="0" y="110" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="44" font-weight="700" letter-spacing="-1.2" fill="#ffffff">Your resume says it.</text>
+    <text x="0" y="156" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="44" font-weight="700" letter-spacing="-1.2" fill="#e5f06b">Can you?</text>
+
+    <!-- Subtitle -->
+    <text x="0" y="195" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="400" fill="#b7c5bc">Voice-first mock interviews grounded in your own resume,</text>
+    <text x="0" y="218" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="400" fill="#b7c5bc">with adaptive follow-ups and quote-backed feedback.</text>
+  </g>
+
+  <!-- Right: Editorial Resume-to-Question Card -->
+  <g transform="translate(672, 52)">
+    <!-- Soft shadow card -->
+    <rect x="4" y="6" width="460" height="236" rx="14" fill="#090d0b" fill-opacity="0.45"/>
+    <!-- Card surface -->
+    <rect x="0" y="0" width="460" height="236" rx="14" fill="#f2f5f1"/>
+
+    <!-- Top status dots -->
+    <circle cx="24" cy="24" r="4.5" fill="#1d4a38" fill-opacity="0.25"/>
+    <circle cx="38" cy="24" r="4.5" fill="#1d4a38" fill-opacity="0.25"/>
+    <circle cx="52" cy="24" r="4.5" fill="#1d4a38" fill-opacity="0.25"/>
+    <text x="436" y="28" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#566259">SOURCE CLAIM → FOLLOW-UP</text>
+
+    <line x1="20" y1="42" x2="440" y2="42" stroke="#d3dad3" stroke-width="1"/>
+
+    <!-- Resume excerpt -->
+    <text x="24" y="67" font-family="ui-serif, Georgia, Cambria, serif" font-size="13" fill="#566259">Software Engineer · Finlytics</text>
+    <rect x="22" y="76" width="342" height="22" rx="3" fill="#e5f06b"/>
+    <text x="26" y="92" font-family="ui-serif, Georgia, Cambria, serif" font-size="13.5" fill="#17211c">Cut checkout p95 latency from 900ms to 210ms</text>
+    <text x="24" y="114" font-family="ui-serif, Georgia, Cambria, serif" font-size="13.5" fill="#17211c">by adding a Redis read-through cache.</text>
+
+    <line x1="20" y1="132" x2="440" y2="132" stroke="#d3dad3" stroke-width="1"/>
+
+    <!-- Interview turn 1 -->
+    <g transform="translate(24, 152)">
+      <rect x="0" y="-10" width="84" height="17" rx="8.5" fill="#1d4a38"/>
+      <text x="42" y="2" text-anchor="middle" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="9" font-weight="600" fill="#ffffff" letter-spacing="0.4">INTERVIEWER</text>
+      <text x="93" y="2" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="11.5" font-weight="500" fill="#17211c">How did you measure 900ms, and over what period?</text>
+    </g>
+
+    <!-- Waveform + Live badge -->
+    <g transform="translate(24, 184)">
+      <rect x="0" y="0" width="412" height="34" rx="8" fill="#111814"/>
+      <g fill="#e5f06b">
+        <rect x="16" y="14" width="3" height="6" rx="1.5"/>
+        <rect x="23" y="10" width="3" height="14" rx="1.5"/>
+        <rect x="30" y="6" width="3" height="22" rx="1.5"/>
+        <rect x="37" y="11" width="3" height="12" rx="1.5"/>
+        <rect x="44" y="8" width="3" height="18" rx="1.5"/>
+        <rect x="51" y="13" width="3" height="8" rx="1.5"/>
+        <rect x="58" y="15" width="3" height="4" rx="1.5"/>
+      </g>
+      <text x="74" y="21" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="11.5" fill="#9aa99f">Listening · Keyterms: Redis, PostgreSQL, p95</text>
+      <circle cx="394" cy="17" r="4" fill="#e5f06b"/>
+    </g>
+  </g>
+</svg>
