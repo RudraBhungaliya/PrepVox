@@ -89,6 +89,7 @@ export const api = {
   ticket: (id: string) => request(`/sessions/${id}/ticket`, z.object({ ticket: z.string() }), json('POST')),
   endSession: (id: string) => request(`/sessions/${id}/end`, SessionDto, json('POST')),
   report: (id: string) => request(`/sessions/${id}/report`, ReportState),
+  rescore: async (id: string) => void (await rawRequest(`/sessions/${id}/report/rescore`, json('POST'))),
   createDrill: (id: string, questionNodeId: string) =>
     request(`/sessions/${id}/drills`, SessionDto, json('POST', { questionNodeId })),
 };
